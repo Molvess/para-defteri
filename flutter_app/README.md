@@ -13,6 +13,12 @@ flutter build apk --release
 
 APK: `build/app/outputs/flutter-apk/app-release.apk`.
 
+Normal Android derlemesi bu projenin herkese açık Supabase URL'sini ve
+publishable anahtarını içerir; hesap ve çevrimiçi yedekleme ekranı açılır.
+Brevo SMTP anahtarı yalnızca Supabase sunucusunda tutulur. Başka bir Supabase
+projesi için `--dart-define=SUPABASE_URL=...` ve
+`--dart-define=SUPABASE_PUBLISHABLE_KEY=...` kullanın.
+
 Fotoğraf/dosya erişim onayları ve Play Protect mesajları için [güvenlik notları](SECURITY.md).
 
 ## Lisans

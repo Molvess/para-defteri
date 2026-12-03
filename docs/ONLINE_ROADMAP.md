@@ -23,9 +23,11 @@ storage use must be monitored. The current-item table is the source for a full
 restore; the history table supplies revisions for recovery. A free Supabase plan
 does not imply provider-managed point-in-time backups.
 
-The Flutter app requires `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as
-`--dart-define` values to show the account screen. Neither a service-role key
-nor a database password belongs in the mobile app. Android debug builds use a
+The Flutter app includes this project's public Supabase URL and publishable
+key as defaults, so an ordinary APK build shows the account screen. They can
+still be overridden with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` build
+defines. Neither a service-role key nor a database password belongs in the
+mobile app. Android debug builds use a
 debug signing key and cannot replace an existing differently signed install
 without risking its local data. Verify the original signing identity first.
 Google sign-in was removed from the Flutter UI and is not configured on the

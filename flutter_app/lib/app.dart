@@ -13,6 +13,7 @@ import 'reminders.dart';
 import 'account_page.dart';
 import 'cloud_coordinator.dart';
 import 'sync_journal.dart';
+import 'supabase_config.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -131,6 +132,9 @@ class LedgerApp extends StatefulWidget {
 }
 
 class _LedgerAppState extends State<LedgerApp> {
+  // Injected stores are used by isolated widget tests without main().
+  bool get cloudAvailable => widget.store == null && SupabaseConfig.enabled;
+
   CloudCoordinator? coordinator;
   StreamSubscription<AuthState>? authSubscription;
   bool passwordRecovery = false;
@@ -139,9 +143,7 @@ class _LedgerAppState extends State<LedgerApp> {
       : LedgerStore.open().then((store) async {
           store.syncAlarms = syncAndroidReminders;
           await store.syncReminders();
-          if (const String.fromEnvironment('SUPABASE_URL').isNotEmpty &&
-              const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
-                  .isNotEmpty) {
+          if (cloudAvailable) {
             coordinator = CloudCoordinator(store, Supabase.instance.client);
             authSubscription = Supabase.instance.client.auth.onAuthStateChange
                 .listen((state) {
@@ -216,9 +218,7 @@ class _LedgerAppState extends State<LedgerApp> {
                   onRecoveryDone: () =>
                       setState(() => passwordRecovery = false),
                 )
-              : const String.fromEnvironment('SUPABASE_URL').isEmpty ||
-                    const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
-                        .isEmpty
+              : !cloudAvailable
               ? LedgerHome(store: store)
               : StreamBuilder<AuthState>(
                   stream: Supabase.instance.client.auth.onAuthStateChange,
@@ -242,7 +242,7 @@ class _LedgerAppState extends State<LedgerApp> {
                       if (ownerSnapshot.data == null ||
                           current == null ||
                           current.id == ownerSnapshot.data) {
-                        return LedgerHome(store: store);
+                        return LedgerHome(store: store, cloudAvailable: true);
                       }
                       return Scaffold(
                         appBar: AppBar(title: const Text('Hesap uyuşmazlığı')),
@@ -279,7 +279,12 @@ class Startup extends StatelessWidget {
 
 class LedgerHome extends StatefulWidget {
   final LedgerStore store;
-  const LedgerHome({super.key, required this.store});
+  final bool cloudAvailable;
+  const LedgerHome({
+    super.key,
+    required this.store,
+    this.cloudAvailable = false,
+  });
   @override
   State<LedgerHome> createState() => _LedgerHomeState();
 }
@@ -488,9 +493,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 20),
                 for (final item in [
-                  if (const String.fromEnvironment('SUPABASE_URL').isNotEmpty &&
-                      const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
-                          .isNotEmpty)
+                  if (widget.cloudAvailable)
                     (
                       'account',
                       Icons.cloud_outlined,
