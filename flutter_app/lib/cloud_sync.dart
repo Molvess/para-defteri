@@ -16,6 +16,56 @@ class CloudSync {
     await store.db.rawQuery('SELECT count(*) FROM sync_outbox'),
   )!;
 
+  Future<List<Map<String, dynamic>>> recentHistory() async {
+    if (client.auth.currentUser?.id != await SyncJournal.owner(store.db)) {
+      throw StateError('Bu defterin hesabıyla giriş yapın.');
+    }
+    final rows = await client
+        .from('ledger_history')
+        .select('id,remote_id,kind,payload,deleted,revision,changed_at')
+        .order('id', ascending: false)
+        .limit(100);
+    return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+  }
+
+  Future<void> restore(Map<String, dynamic> historyRow) async {
+    if (client.auth.currentUser?.id != await SyncJournal.owner(store.db)) {
+      throw StateError('Bu defterin hesabıyla giriş yapın.');
+    }
+    final remoteId = historyRow['remote_id'] as String;
+    final kind = historyRow['kind'] as String;
+    final pending = await store.db.query(
+      'sync_outbox',
+      where: 'remote_id = ?',
+      whereArgs: [remoteId],
+    );
+    if (pending.isNotEmpty) {
+      throw StateError('Önce bekleyen yerel değişikliği eşitleyin.');
+    }
+    final current = await client
+        .from('ledger_items')
+        .select('revision')
+        .eq('remote_id', remoteId)
+        .single();
+    final payload = historyRow['payload'];
+    final deleted = historyRow['deleted'] == true;
+    if (!deleted && payload is! Map) {
+      throw const FormatException('Geçmiş kaydı eksik.');
+    }
+    await client.rpc(
+      'apply_ledger_change',
+      params: {
+        'p_operation_id': 'restore-${DateTime.now().microsecondsSinceEpoch}',
+        'p_remote_id': remoteId,
+        'p_kind': kind,
+        'p_payload': payload,
+        'p_deleted': deleted,
+        'p_base_revision': current['revision'],
+      },
+    );
+    await pull();
+  }
+
   Future<void> run() async {
     final user = client.auth.currentUser;
     if (user == null) throw StateError('Önce giriş yapın.');
@@ -66,6 +116,10 @@ class CloudSync {
       });
     }
     await pull();
+    await store.db.insert('sync_state', {
+      'id': 'last_sync',
+      'value': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> pull() async {

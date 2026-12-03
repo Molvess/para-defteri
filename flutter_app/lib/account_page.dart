@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'cloud_sync.dart';
 import 'store.dart';
 import 'sync_journal.dart';
+import 'recovery_page.dart';
 
 class AccountPage extends StatefulWidget {
   final LedgerStore store;
@@ -196,6 +197,19 @@ class _AccountPageState extends State<AccountPage> {
                         }
                       }),
                 child: const Text('Şimdi eşitle'),
+              ),
+            if (owner == user.id)
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RecoveryPage(
+                            sync: CloudSync(widget.store, client),
+                          ),
+                        ),
+                      ),
+                child: const Text('Değişiklik geçmişi'),
               ),
             OutlinedButton(
               onPressed: busy

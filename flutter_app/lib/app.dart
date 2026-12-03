@@ -9,6 +9,10 @@ import 'person_avatar.dart';
 import 'access_consent.dart';
 import 'reminders.dart';
 import 'account_page.dart';
+import 'cloud_coordinator.dart';
+import 'sync_journal.dart';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void notice(BuildContext context, String text) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -125,13 +129,25 @@ class LedgerApp extends StatefulWidget {
 }
 
 class _LedgerAppState extends State<LedgerApp> {
+  CloudCoordinator? coordinator;
   late Future<LedgerStore> future = widget.store != null
       ? Future.value(widget.store!)
       : LedgerStore.open().then((store) async {
           store.syncAlarms = syncAndroidReminders;
           await store.syncReminders();
+          if (const String.fromEnvironment('SUPABASE_URL').isNotEmpty &&
+              const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
+                  .isNotEmpty) {
+            coordinator = CloudCoordinator(store, Supabase.instance.client);
+          }
           return store;
         });
+
+  @override
+  void dispose() {
+    coordinator?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<LedgerStore>(
@@ -181,7 +197,53 @@ class _LedgerAppState extends State<LedgerApp> {
           theme: lightTheme(),
           darkTheme: darkTheme(),
           themeMode: store.isDark ? ThemeMode.dark : ThemeMode.light,
-          home: LedgerHome(store: store),
+          home: const String.fromEnvironment('SUPABASE_URL').isEmpty
+              ? LedgerHome(store: store)
+              : StreamBuilder<AuthState>(
+                  stream: Supabase.instance.client.auth.onAuthStateChange,
+                  builder: (context, _) => FutureBuilder<String?>(
+                    future: SyncJournal.owner(store.db),
+                    builder: (context, ownerSnapshot) {
+                      if (ownerSnapshot.connectionState !=
+                          ConnectionState.done) {
+                        return const Scaffold(
+                          body: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      if (ownerSnapshot.hasError) {
+                        return const Scaffold(
+                          body: Center(
+                            child: Text('Hesap bağlantısı kontrol edilemedi.'),
+                          ),
+                        );
+                      }
+                      final current = Supabase.instance.client.auth.currentUser;
+                      if (ownerSnapshot.data == null ||
+                          current == null ||
+                          current.id == ownerSnapshot.data) {
+                        return LedgerHome(store: store);
+                      }
+                      return Scaffold(
+                        appBar: AppBar(title: const Text('Hesap uyuşmazlığı')),
+                        body: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Bu cihazdaki defter farklı bir hesaba bağlı.',
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    Supabase.instance.client.auth.signOut(),
+                                child: const Text('Çıkış yap'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
         ),
       );
     },
