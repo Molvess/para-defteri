@@ -10,7 +10,7 @@ Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 | --- | --- | --- |
 | 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed | Verify installation on an existing device with its original signing key |
 | 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
-| 2 | Email sign-in, confirmation callback, password reset UI, account binding and RLS installed | Public email delivery requires custom SMTP; choose a free route, then live-device test |
+| 2 | Email sign-in, confirmation callback, password reset UI, account binding, RLS and Brevo custom SMTP configured | Live signup, email delivery and Android callback test |
 | 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented | Two-device and interrupted-upload live test; closed-app background scheduling |
 | 4 | Revision restore and deletion recovery implemented | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
 
@@ -29,9 +29,15 @@ nor a database password belongs in the mobile app. Android debug builds use a
 debug signing key and cannot replace an existing differently signed install
 without risking its local data. Verify the original signing identity first.
 Google sign-in was removed from the Flutter UI and is not configured on the
-Supabase project. The deep link remains for email confirmation and password
-recovery. Supabase's default SMTP only sends to project team addresses;
-see `docs/FREE_AUTH_OPTIONS.md` before selecting a public sign-in method.
+Supabase project. Brevo Free SMTP is configured on the Supabase project with
+the verified `auth.molvess.me` domain and the verified sender
+`Para Defteri <no-reply@auth.molvess.me>`. Supabase email signup and email
+confirmation are enabled, and `com.molvess.paradefteri://auth-callback/` is
+allow-listed. Brevo reported all four DNS records matched and authenticated
+the domain on 2026-12-03. The SMTP password is stored in Supabase, not this
+repository. Delivery and callback still need a real signup on a device; the
+Brevo transactional log had no sends when configuration was checked.
+See `docs/FREE_AUTH_OPTIONS.md` for the free-plan limits.
 
 ## 0. Baseline
 - Preserve existing uncommitted icon, .gitignore and gradlew changes.

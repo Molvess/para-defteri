@@ -2,7 +2,11 @@
 
 Google girişi kullanıcı isteğiyle ertelendi ve Flutter arayüzünden çıkarıldı.
 E-posta doğrulama ve şifre sıfırlama bağlantısının Android dönüş adresi korunur.
-Bu belge karar içindir; yeni bir sağlayıcı kurulmadı.
+Seçilen yol Supabase + Brevo Free SMTP'dir. 2026-12-03 tarihinde
+`auth.molvess.me` alan adı dört DNS kaydıyla doğrulandı, Brevo'da
+`Para Defteri <no-reply@auth.molvess.me>` göndericisi doğrulandı ve özel SMTP
+Supabase Auth üzerinde etkinleştirildi. SMTP anahtarı bu depoda tutulmaz.
+Canlı kayıt e-postasının teslimatı ve Android dönüş bağlantısı henüz test edilmedi.
 
 ## Mevcut Supabase projesi
 
@@ -50,10 +54,12 @@ mevcut `owner_id uuid` şeması değişmeli ve JWT'ye `authenticated` rolü ekle
 için ek sunucu tarafı altyapı gerekir.
 Kaynak: https://supabase.com/docs/guides/auth/third-party/firebase-auth
 
-## Öneri
+## Seçim ve sonraki doğrulama
 
-Sahip olunan bir alan adı zaten varsa Supabase + Brevo Free en az iş ile ilerler.
-Alan adı ve ödeme yöntemi olmadan herkese açık ücretsiz giriş şartı katıysa
-Firebase Auth + Firestore Spark daha uygun: Firebase doğrulama/şifre sıfırlama
-e-postalarını kendisi gönderir. Bunun bedeli eşitleme katmanının yeniden
-yazılmasıdır. Seçim yapılmadan sağlayıcı veya canlı veri şeması değişmeyecek.
+Supabase + Brevo Free seçildi ve kuruldu. İlk gerçek uygulama kaydında e-posta
+doğrulama ile Android dönüş bağlantısını, ardından şifre sıfırlamayı sınayın.
+Brevo Transactional > Email > Logs ekranında gönderimin işlendiğini ve alıcı
+kutusunda teslim edildiğini ayrı ayrı doğrulayın. Supabase özel SMTP ilk
+etkinleştirildiğinde saatlik Auth e-posta sınırı 30'dur; Brevo Free günlük sınırı
+300 e-postadır. Bu sınırlar değişebileceği için canlıya açmadan önce panellerde
+yeniden kontrol edin.
