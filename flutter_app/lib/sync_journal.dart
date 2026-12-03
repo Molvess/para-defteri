@@ -64,7 +64,8 @@ class SyncJournal {
       for (final event in ['INSERT', 'UPDATE', 'DELETE']) {
         final row = event == 'DELETE' ? 'OLD' : 'NEW';
         final deleted = event == 'DELETE' ? 1 : 0;
-        final payload = event == 'DELETE' ? 'NULL' : '$row.payload';
+        // Keep the deleted value so a tombstone can be restored later.
+        final payload = '$row.payload';
         await db.execute(
           '''CREATE TRIGGER journal_${table}_${event.toLowerCase()}
           AFTER $event ON $table

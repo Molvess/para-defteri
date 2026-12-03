@@ -34,7 +34,7 @@ class _RecoveryPageState extends State<RecoveryPage> {
               ListTile(
                 title: Text(
                   row['deleted'] == true
-                      ? 'Silindi'
+                      ? 'Silindi: ${row['payload']?['name'] ?? 'Kayıt'}'
                       : row['kind'] == 'debts'
                       ? '${row['payload']?['name'] ?? 'Borç'}'
                       : '${row['payload']?['name'] ?? 'Kişi'}',

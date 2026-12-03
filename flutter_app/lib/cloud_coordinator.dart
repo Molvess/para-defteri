@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cloud_sync.dart';
@@ -17,7 +18,12 @@ class CloudCoordinator with WidgetsBindingObserver {
   CloudCoordinator(this.store, this.client) {
     WidgetsBinding.instance.addObserver(this);
     store.addListener(schedule);
-    _auth = client.auth.onAuthStateChange.listen((_) => schedule());
+    _auth = client.auth.onAuthStateChange.listen(
+      (_) => schedule(),
+      onError: (Object error, StackTrace stackTrace) {
+        // Offline token refresh is retried on resume or the next timer tick.
+      },
+    );
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => schedule());
     schedule();
   }
@@ -29,8 +35,11 @@ class CloudCoordinator with WidgetsBindingObserver {
       final user = client.auth.currentUser;
       if (user == null || await SyncJournal.owner(store.db) != user.id) return;
       await CloudSync(store, client).run();
-    } catch (_) {
-      // Pending operations stay in SQLite. The account screen exposes retry.
+    } catch (error) {
+      await store.db.insert('sync_state', {
+        'id': 'last_error',
+        'value': '$error',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     } finally {
       _running = false;
     }

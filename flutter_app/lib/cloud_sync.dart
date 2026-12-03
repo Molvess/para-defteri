@@ -47,9 +47,19 @@ class CloudSync {
         .select('revision')
         .eq('remote_id', remoteId)
         .single();
-    final payload = historyRow['payload'];
-    final deleted = historyRow['deleted'] == true;
-    if (!deleted && payload is! Map) {
+    dynamic payload = historyRow['payload'];
+    if (payload == null && historyRow['deleted'] == true) {
+      final previous = await client
+          .from('ledger_history')
+          .select('payload')
+          .eq('remote_id', remoteId)
+          .eq('deleted', false)
+          .lt('id', historyRow['id'])
+          .order('id', ascending: false)
+          .limit(1);
+      if (previous.isNotEmpty) payload = previous.first['payload'];
+    }
+    if (payload is! Map) {
       throw const FormatException('Geçmiş kaydı eksik.');
     }
     await client.rpc(
@@ -59,7 +69,7 @@ class CloudSync {
         'p_remote_id': remoteId,
         'p_kind': kind,
         'p_payload': payload,
-        'p_deleted': deleted,
+        'p_deleted': false,
         'p_base_revision': current['revision'],
       },
     );
@@ -77,6 +87,9 @@ class CloudSync {
     await pull();
     final rows = await store.db.query('sync_outbox', orderBy: 'kind, local_id');
     for (final row in rows) {
+      if (client.auth.currentUser?.id != user.id) {
+        throw StateError('Eşitleme sırasında hesap değişti.');
+      }
       final kind = row['kind'] as String;
       final localId = row['local_id'] as String;
       final metadata = (await store.db.query(
@@ -99,6 +112,9 @@ class CloudSync {
         },
       );
       final serverRevision = result as int;
+      if (client.auth.currentUser?.id != user.id) {
+        throw StateError('Eşitleme sırasında hesap değişti.');
+      }
       await store.db.transaction((tx) async {
         await tx.update(
           'sync_records',
@@ -120,6 +136,11 @@ class CloudSync {
       'id': 'last_sync',
       'value': DateTime.now().toUtc().toIso8601String(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await store.db.delete(
+      'sync_state',
+      where: 'id = ?',
+      whereArgs: ['last_error'],
+    );
   }
 
   Future<void> pull() async {
@@ -151,6 +172,10 @@ class CloudSync {
           final payload = event['payload'] == null
               ? null
               : Map<String, dynamic>.from(event['payload'] as Map);
+          if (matches.isEmpty && event['deleted'] == true) {
+            cursor = event['id'] as int;
+            continue;
+          }
           final localId = matches.isNotEmpty
               ? matches.single['local_id'] as String
               : kind == 'debts'

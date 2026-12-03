@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -8,42 +10,85 @@ import 'recovery_page.dart';
 
 class AccountPage extends StatefulWidget {
   final LedgerStore store;
-  const AccountPage({super.key, required this.store});
+  final bool initialPasswordRecovery;
+  final VoidCallback? onRecoveryDone;
+  const AccountPage({
+    super.key,
+    required this.store,
+    this.initialPasswordRecovery = false,
+    this.onRecoveryDone,
+  });
 
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
 
 class _AccountPageState extends State<AccountPage> {
+  static const callbackUrl = 'com.molvess.paradefteri://auth-callback/';
   final email = TextEditingController();
   final password = TextEditingController();
+  final newPassword = TextEditingController();
+  StreamSubscription<AuthState>? authSubscription;
+  bool recoveringPassword = false;
   bool busy = false;
   String? message;
   String? owner;
   int pending = 0;
+  String? lastSync;
+  String? lastError;
 
   SupabaseClient get client => Supabase.instance.client;
 
   @override
   void initState() {
     super.initState();
+    recoveringPassword = widget.initialPasswordRecovery;
+    authSubscription = client.auth.onAuthStateChange.listen(
+      (state) {
+        if (!mounted) return;
+        setState(() {
+          if (state.event == AuthChangeEvent.passwordRecovery) {
+            recoveringPassword = true;
+            message = 'Yeni şifrenizi belirleyin.';
+          }
+        });
+        refresh();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (mounted) {
+          setState(() => message = 'Oturum bağlantısı kurulamadı: $error');
+        }
+      },
+    );
     refresh();
   }
 
   @override
   void dispose() {
+    authSubscription?.cancel();
     email.dispose();
     password.dispose();
+    newPassword.dispose();
     super.dispose();
   }
 
   Future<void> refresh() async {
     final storedOwner = await SyncJournal.owner(widget.store.db);
     final count = await CloudSync(widget.store, client).pendingCount();
+    final state = await widget.store.db.query(
+      'sync_state',
+      where: 'id IN (?, ?)',
+      whereArgs: ['last_sync', 'last_error'],
+    );
+    final values = {
+      for (final row in state) row['id'] as String: row['value'] as String,
+    };
     if (mounted) {
       setState(() {
         owner = storedOwner;
         pending = count;
+        lastSync = values['last_sync'];
+        lastError = values['last_error'];
       });
     }
   }
@@ -114,12 +159,48 @@ class _AccountPageState extends State<AccountPage> {
                 : 'Bu defter farklı bir hesaba bağlı. Eşitleme kapalı.',
           ),
           Text('Gönderilmeyi bekleyen işlem: $pending'),
+          Text(
+            lastSync == null
+                ? 'Henüz başarılı eşitleme yok.'
+                : 'Son başarılı eşitleme: ${DateTime.tryParse(lastSync!)?.toLocal() ?? lastSync}',
+          ),
+          if (lastError != null) Text('Son eşitleme hatası: $lastError'),
           if (message != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(message!),
             ),
           if (busy) const LinearProgressIndicator(),
+          if (recoveringPassword && user != null) ...[
+            const SizedBox(height: 20),
+            TextField(
+              controller: newPassword,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Yeni şifre'),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      if (newPassword.text.length < 8) {
+                        throw StateError('Şifre en az 8 karakter olmalı.');
+                      }
+                      await client.auth.updateUser(
+                        UserAttributes(password: newPassword.text),
+                      );
+                      newPassword.clear();
+                      if (mounted) {
+                        setState(() {
+                          recoveringPassword = false;
+                          message = 'Şifre güncellendi.';
+                        });
+                        widget.onRecoveryDone?.call();
+                      }
+                    }),
+              child: const Text('Yeni şifreyi kaydet'),
+            ),
+          ],
           if (user == null) ...[
             const SizedBox(height: 20),
             TextField(
@@ -153,6 +234,7 @@ class _AccountPageState extends State<AccountPage> {
                       await client.auth.signUp(
                         email: email.text.trim(),
                         password: password.text,
+                        emailRedirectTo: callbackUrl,
                       );
                       if (mounted) {
                         setState(
@@ -169,6 +251,7 @@ class _AccountPageState extends State<AccountPage> {
                   : () => action(() async {
                       await client.auth.resetPasswordForEmail(
                         email.text.trim(),
+                        redirectTo: callbackUrl,
                       );
                       if (mounted) {
                         setState(
@@ -178,6 +261,17 @@ class _AccountPageState extends State<AccountPage> {
                       }
                     }),
               child: const Text('Şifremi unuttum'),
+            ),
+            OutlinedButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      await client.auth.signInWithOAuth(
+                        OAuthProvider.google,
+                        redirectTo: callbackUrl,
+                      );
+                    }),
+              child: const Text('Google ile devam et'),
             ),
           ] else ...[
             const SizedBox(height: 20),

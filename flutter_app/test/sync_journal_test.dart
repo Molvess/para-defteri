@@ -59,7 +59,7 @@ void main() {
       expect(edited['local_revision'], 2);
       await store.deleteDebt(debt);
       expect((await pending())['deleted'], 1);
-      expect((await pending())['payload'], isNull);
+      expect((await pending())['payload'], contains('old-id'));
       await store.importBatch(const ImportBatch([debt], []));
       expect((await pending())['deleted'], 0);
       expect((await pending())['remote_id'], first['remote_id']);

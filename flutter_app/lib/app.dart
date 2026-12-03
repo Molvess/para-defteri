@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -130,6 +132,8 @@ class LedgerApp extends StatefulWidget {
 
 class _LedgerAppState extends State<LedgerApp> {
   CloudCoordinator? coordinator;
+  StreamSubscription<AuthState>? authSubscription;
+  bool passwordRecovery = false;
   late Future<LedgerStore> future = widget.store != null
       ? Future.value(widget.store!)
       : LedgerStore.open().then((store) async {
@@ -139,12 +143,20 @@ class _LedgerAppState extends State<LedgerApp> {
               const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
                   .isNotEmpty) {
             coordinator = CloudCoordinator(store, Supabase.instance.client);
+            authSubscription = Supabase.instance.client.auth.onAuthStateChange
+                .listen((state) {
+                  if (state.event == AuthChangeEvent.passwordRecovery &&
+                      mounted) {
+                    setState(() => passwordRecovery = true);
+                  }
+                }, onError: (Object error, StackTrace stackTrace) {});
           }
           return store;
         });
 
   @override
   void dispose() {
+    authSubscription?.cancel();
     coordinator?.dispose();
     super.dispose();
   }
@@ -197,7 +209,14 @@ class _LedgerAppState extends State<LedgerApp> {
           theme: lightTheme(),
           darkTheme: darkTheme(),
           themeMode: store.isDark ? ThemeMode.dark : ThemeMode.light,
-          home: const String.fromEnvironment('SUPABASE_URL').isEmpty
+          home: passwordRecovery
+              ? AccountPage(
+                  store: store,
+                  initialPasswordRecovery: true,
+                  onRecoveryDone: () =>
+                      setState(() => passwordRecovery = false),
+                )
+              : const String.fromEnvironment('SUPABASE_URL').isEmpty
               ? LedgerHome(store: store)
               : StreamBuilder<AuthState>(
                   stream: Supabase.instance.client.auth.onAuthStateChange,
