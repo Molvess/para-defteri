@@ -152,6 +152,25 @@ class CloudSync {
     var cursor = cursorRows.isEmpty
         ? 0
         : int.parse(cursorRows.single['value'] as String);
+    final snapshot = Map<String, dynamic>.from(
+      await client.rpc('get_ledger_snapshot') as Map,
+    );
+    final snapshotCursor = (snapshot['cursor'] as num).toInt();
+    var changed = false;
+    await store.db.transaction((tx) async {
+      for (final raw in snapshot['items'] as List) {
+        changed |= await _applyRemote(
+          tx,
+          Map<String, dynamic>.from(raw as Map),
+        );
+      }
+      if (snapshotCursor > cursor) cursor = snapshotCursor;
+      await tx.insert('sync_state', {
+        'id': 'cursor',
+        'value': '$cursor',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    if (changed) await store.reload();
     while (true) {
       final events = await client
           .from('ledger_history')
@@ -160,87 +179,10 @@ class CloudSync {
           .order('id')
           .limit(100);
       if (events.isEmpty) break;
+      changed = false;
       await store.db.transaction((tx) async {
         for (final event in events) {
-          final kind = event['kind'] as String;
-          final remoteId = event['remote_id'] as String;
-          final matches = await tx.query(
-            'sync_records',
-            where: 'remote_id = ?',
-            whereArgs: [remoteId],
-          );
-          final payload = event['payload'] == null
-              ? null
-              : Map<String, dynamic>.from(event['payload'] as Map);
-          if (matches.isEmpty && event['deleted'] == true) {
-            cursor = event['id'] as int;
-            continue;
-          }
-          final localId = matches.isNotEmpty
-              ? matches.single['local_id'] as String
-              : kind == 'debts'
-              ? payload!['id'] as String
-              : personKey(payload!['name'] as String);
-          if (matches.isEmpty) {
-            final collision = await tx.query(
-              'sync_records',
-              where: 'kind = ? AND local_id = ?',
-              whereArgs: [kind, localId],
-            );
-            if (collision.isNotEmpty) {
-              throw StateError('Yerel kayıt kimliği çakışıyor: $localId');
-            }
-          }
-          final unsent = await tx.query(
-            'sync_outbox',
-            where: 'kind = ? AND local_id = ?',
-            whereArgs: [kind, localId],
-          );
-          if (unsent.isEmpty) {
-            await tx.update(
-              'sync_state',
-              {'value': '1'},
-              where: 'id = ?',
-              whereArgs: ['applying_remote'],
-            );
-            try {
-              if (event['deleted'] == true) {
-                await tx.delete(kind, where: 'id = ?', whereArgs: [localId]);
-              } else {
-                if (payload == null) {
-                  throw const FormatException('Bulut kaydı eksik.');
-                }
-                if (kind == 'debts') {
-                  Debt.fromJson(payload);
-                } else {
-                  Person.fromJson(payload);
-                }
-                await tx.insert(kind, {
-                  'id': localId,
-                  'payload': jsonEncode(payload),
-                }, conflictAlgorithm: ConflictAlgorithm.replace);
-              }
-              await tx.insert('sync_records', {
-                'kind': kind,
-                'local_id': localId,
-                'remote_id': remoteId,
-                'server_revision': event['revision'],
-                'local_revision': 0,
-                'deleted': event['deleted'] == true ? 1 : 0,
-              }, conflictAlgorithm: ConflictAlgorithm.replace);
-            } finally {
-              await tx.update(
-                'sync_state',
-                {'value': '0'},
-                where: 'id = ?',
-                whereArgs: ['applying_remote'],
-              );
-            }
-          } else if (matches.isNotEmpty &&
-              (matches.single['server_revision'] as int) <
-                  (event['revision'] as int)) {
-            throw StateError('Çakışan değişiklik var: $kind/$localId');
-          }
+          changed |= await _applyRemote(tx, Map<String, dynamic>.from(event));
           cursor = event['id'] as int;
         }
         await tx.insert('sync_state', {
@@ -248,8 +190,88 @@ class CloudSync {
           'value': '$cursor',
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       });
-      await store.reload();
+      if (changed) await store.reload();
       if (events.length < 100) break;
     }
+  }
+
+  Future<bool> _applyRemote(Transaction tx, Map<String, dynamic> event) async {
+    final kind = event['kind'] as String;
+    final remoteId = event['remote_id'] as String;
+    final revision = (event['revision'] as num).toInt();
+    final matches = await tx.query(
+      'sync_records',
+      where: 'remote_id = ?',
+      whereArgs: [remoteId],
+    );
+    if (matches.isNotEmpty &&
+        (matches.single['server_revision'] as int) >= revision) {
+      return false;
+    }
+    final payload = event['payload'] == null
+        ? null
+        : Map<String, dynamic>.from(event['payload'] as Map);
+    if (matches.isEmpty && event['deleted'] == true) return false;
+    final localId = matches.isNotEmpty
+        ? matches.single['local_id'] as String
+        : kind == 'debts'
+        ? payload!['id'] as String
+        : personKey(payload!['name'] as String);
+    if (matches.isEmpty) {
+      final collision = await tx.query(
+        'sync_records',
+        where: 'kind = ? AND local_id = ?',
+        whereArgs: [kind, localId],
+      );
+      if (collision.isNotEmpty) {
+        throw StateError('Yerel kayıt kimliği çakışıyor: $localId');
+      }
+    }
+    final unsent = await tx.query(
+      'sync_outbox',
+      where: 'kind = ? AND local_id = ?',
+      whereArgs: [kind, localId],
+    );
+    if (unsent.isNotEmpty) {
+      throw StateError('Çakışan değişiklik var: $kind/$localId');
+    }
+    await tx.update(
+      'sync_state',
+      {'value': '1'},
+      where: 'id = ?',
+      whereArgs: ['applying_remote'],
+    );
+    try {
+      if (event['deleted'] == true) {
+        await tx.delete(kind, where: 'id = ?', whereArgs: [localId]);
+      } else {
+        if (payload == null) throw const FormatException('Bulut kaydı eksik.');
+        if (kind == 'debts') {
+          Debt.fromJson(payload);
+        } else {
+          Person.fromJson(payload);
+        }
+        await tx.insert(kind, {
+          'id': localId,
+          'payload': jsonEncode(payload),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await tx.insert('sync_records', {
+        'kind': kind,
+        'local_id': localId,
+        'remote_id': remoteId,
+        'server_revision': revision,
+        'local_revision': 0,
+        'deleted': event['deleted'] == true ? 1 : 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    } finally {
+      await tx.update(
+        'sync_state',
+        {'value': '0'},
+        where: 'id = ?',
+        whereArgs: ['applying_remote'],
+      );
+    }
+    return true;
   }
 }

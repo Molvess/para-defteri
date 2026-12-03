@@ -216,7 +216,9 @@ class _LedgerAppState extends State<LedgerApp> {
                   onRecoveryDone: () =>
                       setState(() => passwordRecovery = false),
                 )
-              : const String.fromEnvironment('SUPABASE_URL').isEmpty
+              : const String.fromEnvironment('SUPABASE_URL').isEmpty ||
+                    const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
+                        .isEmpty
               ? LedgerHome(store: store)
               : StreamBuilder<AuthState>(
                   stream: Supabase.instance.client.auth.onAuthStateChange,

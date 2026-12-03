@@ -1,8 +1,36 @@
 # Para Defteri: local-first cloud roadmap
 
-Status: planning/baseline checks only; cloud features are not implemented.
+Status (2026-12-03): phases 0-1 implemented; phases 2-4 partly implemented.
 Baseline: e635b80ce4bb32bb688cd5c8ae79023e980dc8d0.
 Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
+
+## Current delivery status
+
+| Phase | Status | Remaining gate |
+| --- | --- | --- |
+| 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed | Verify installation on an existing device with its original signing key |
+| 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
+| 2 | Email sign-in, confirmation callback, password reset UI, account binding and RLS installed | Google Cloud OAuth client needs account access; authenticated live-device test |
+| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented | Two-device and interrupted-upload live test; closed-app background scheduling |
+| 4 | Revision restore and deletion recovery implemented | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
+
+The Supabase project contains `ledger_items`, `ledger_operations`,
+`ledger_history`, `apply_ledger_change`, and `get_ledger_snapshot`.
+`docs/proposals/history_retention.sql` is **not applied**. The proposed policy
+keeps 90 days and at most 1,000 history rows per account, then clears payloads
+from tombstones older than 90 days. Until approved, history is unbounded and
+storage use must be monitored. The current-item table is the source for a full
+restore; the history table supplies revisions for recovery. A free Supabase plan
+does not imply provider-managed point-in-time backups.
+
+The Flutter app requires `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as
+`--dart-define` values to show the account screen. Neither a service-role key
+nor a database password belongs in the mobile app. Android debug builds use a
+debug signing key and cannot replace an existing differently signed install
+without risking its local data. Verify the original signing identity first.
+The Google button is shown only in builds with
+`--dart-define=GOOGLE_AUTH_ENABLED=true`, after the Supabase Google provider is
+configured with a valid Google Cloud OAuth web client.
 
 ## 0. Baseline
 - Preserve existing uncommitted icon, .gitignore and gradlew changes.

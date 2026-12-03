@@ -262,17 +262,18 @@ class _AccountPageState extends State<AccountPage> {
                     }),
               child: const Text('Şifremi unuttum'),
             ),
-            OutlinedButton(
-              onPressed: busy
-                  ? null
-                  : () => action(() async {
-                      await client.auth.signInWithOAuth(
-                        OAuthProvider.google,
-                        redirectTo: callbackUrl,
-                      );
-                    }),
-              child: const Text('Google ile devam et'),
-            ),
+            if (const bool.fromEnvironment('GOOGLE_AUTH_ENABLED'))
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () => action(() async {
+                        await client.auth.signInWithOAuth(
+                          OAuthProvider.google,
+                          redirectTo: callbackUrl,
+                        );
+                      }),
+                child: const Text('Google ile devam et'),
+              ),
           ] else ...[
             const SizedBox(height: 20),
             if (owner == null)
