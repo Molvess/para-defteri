@@ -1,0 +1,176 @@
+import 'dart:convert';
+
+import 'package:sqflite/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'ledger.dart';
+import 'store.dart';
+import 'sync_journal.dart';
+
+class CloudSync {
+  final LedgerStore store;
+  final SupabaseClient client;
+  CloudSync(this.store, this.client);
+
+  Future<int> pendingCount() async => Sqflite.firstIntValue(
+    await store.db.rawQuery('SELECT count(*) FROM sync_outbox'),
+  )!;
+
+  Future<void> run() async {
+    final user = client.auth.currentUser;
+    if (user == null) throw StateError('Önce giriş yapın.');
+    if (await SyncJournal.owner(store.db) != user.id) {
+      throw StateError('Bu defterin bağlı olduğu hesapla giriş yapın.');
+    }
+    // Pull first; a concurrent edit never silently overwrites a pending local
+    // edit. The cursor advances only together with the applied rows.
+    await pull();
+    final rows = await store.db.query('sync_outbox', orderBy: 'kind, local_id');
+    for (final row in rows) {
+      final kind = row['kind'] as String;
+      final localId = row['local_id'] as String;
+      final metadata = (await store.db.query(
+        'sync_records',
+        where: 'kind = ? AND local_id = ?',
+        whereArgs: [kind, localId],
+      )).single;
+      final revision = metadata['server_revision'] as int;
+      final result = await client.rpc(
+        'apply_ledger_change',
+        params: {
+          'p_operation_id': row['operation_id'],
+          'p_remote_id': row['remote_id'],
+          'p_kind': kind,
+          'p_payload': row['payload'] == null
+              ? null
+              : jsonDecode(row['payload'] as String),
+          'p_deleted': row['deleted'] == 1,
+          'p_base_revision': revision,
+        },
+      );
+      final serverRevision = result as int;
+      await store.db.transaction((tx) async {
+        await tx.update(
+          'sync_records',
+          {'server_revision': serverRevision},
+          where: 'kind = ? AND local_id = ?',
+          whereArgs: [kind, localId],
+        );
+        // A user edit made while the request was in flight has a new operation
+        // ID. Keep it queued, with the just-acknowledged server revision.
+        await tx.delete(
+          'sync_outbox',
+          where: 'kind = ? AND local_id = ? AND operation_id = ?',
+          whereArgs: [kind, localId, row['operation_id']],
+        );
+      });
+    }
+    await pull();
+  }
+
+  Future<void> pull() async {
+    final cursorRows = await store.db.query(
+      'sync_state',
+      where: 'id = ?',
+      whereArgs: ['cursor'],
+    );
+    var cursor = cursorRows.isEmpty
+        ? 0
+        : int.parse(cursorRows.single['value'] as String);
+    while (true) {
+      final events = await client
+          .from('ledger_history')
+          .select('id,remote_id,kind,payload,deleted,revision')
+          .gt('id', cursor)
+          .order('id')
+          .limit(100);
+      if (events.isEmpty) break;
+      await store.db.transaction((tx) async {
+        for (final event in events) {
+          final kind = event['kind'] as String;
+          final remoteId = event['remote_id'] as String;
+          final matches = await tx.query(
+            'sync_records',
+            where: 'remote_id = ?',
+            whereArgs: [remoteId],
+          );
+          final payload = event['payload'] == null
+              ? null
+              : Map<String, dynamic>.from(event['payload'] as Map);
+          final localId = matches.isNotEmpty
+              ? matches.single['local_id'] as String
+              : kind == 'debts'
+              ? payload!['id'] as String
+              : personKey(payload!['name'] as String);
+          if (matches.isEmpty) {
+            final collision = await tx.query(
+              'sync_records',
+              where: 'kind = ? AND local_id = ?',
+              whereArgs: [kind, localId],
+            );
+            if (collision.isNotEmpty) {
+              throw StateError('Yerel kayıt kimliği çakışıyor: $localId');
+            }
+          }
+          final unsent = await tx.query(
+            'sync_outbox',
+            where: 'kind = ? AND local_id = ?',
+            whereArgs: [kind, localId],
+          );
+          if (unsent.isEmpty) {
+            await tx.update(
+              'sync_state',
+              {'value': '1'},
+              where: 'id = ?',
+              whereArgs: ['applying_remote'],
+            );
+            try {
+              if (event['deleted'] == true) {
+                await tx.delete(kind, where: 'id = ?', whereArgs: [localId]);
+              } else {
+                if (payload == null) {
+                  throw const FormatException('Bulut kaydı eksik.');
+                }
+                if (kind == 'debts') {
+                  Debt.fromJson(payload);
+                } else {
+                  Person.fromJson(payload);
+                }
+                await tx.insert(kind, {
+                  'id': localId,
+                  'payload': jsonEncode(payload),
+                }, conflictAlgorithm: ConflictAlgorithm.replace);
+              }
+              await tx.insert('sync_records', {
+                'kind': kind,
+                'local_id': localId,
+                'remote_id': remoteId,
+                'server_revision': event['revision'],
+                'local_revision': 0,
+                'deleted': event['deleted'] == true ? 1 : 0,
+              }, conflictAlgorithm: ConflictAlgorithm.replace);
+            } finally {
+              await tx.update(
+                'sync_state',
+                {'value': '0'},
+                where: 'id = ?',
+                whereArgs: ['applying_remote'],
+              );
+            }
+          } else if (matches.isNotEmpty &&
+              (matches.single['server_revision'] as int) <
+                  (event['revision'] as int)) {
+            throw StateError('Çakışan değişiklik var: $kind/$localId');
+          }
+          cursor = event['id'] as int;
+        }
+        await tx.insert('sync_state', {
+          'id': 'cursor',
+          'value': '$cursor',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
+      await store.reload();
+      if (events.length < 100) break;
+    }
+  }
+}

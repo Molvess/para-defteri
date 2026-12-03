@@ -8,6 +8,7 @@ import 'dialogs.dart';
 import 'person_avatar.dart';
 import 'access_consent.dart';
 import 'reminders.dart';
+import 'account_page.dart';
 
 void notice(BuildContext context, String text) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -404,6 +405,15 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 20),
                 for (final item in [
+                  if (const String.fromEnvironment('SUPABASE_URL').isNotEmpty &&
+                      const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY')
+                          .isNotEmpty)
+                    (
+                      'account',
+                      Icons.cloud_outlined,
+                      'Hesap ve yedekleme',
+                      'Bulut hesabını bağla ve eşitle',
+                    ),
                   (
                     'reminders',
                     Icons.notifications_active_outlined,
@@ -481,6 +491,10 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     switch (choice) {
+      case 'account':
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => AccountPage(store: store)),
+        );
       case 'reminders':
         await showDialog<void>(
           context: context,
