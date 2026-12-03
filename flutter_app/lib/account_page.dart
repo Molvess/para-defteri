@@ -24,7 +24,8 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> {
-  static const callbackUrl = 'com.molvess.paradefteri://auth-callback/';
+  // Email confirmation and password recovery both return through this link.
+  static const emailCallbackUrl = 'com.molvess.paradefteri://auth-callback/';
   final email = TextEditingController();
   final password = TextEditingController();
   final newPassword = TextEditingController();
@@ -234,7 +235,7 @@ class _AccountPageState extends State<AccountPage> {
                       await client.auth.signUp(
                         email: email.text.trim(),
                         password: password.text,
-                        emailRedirectTo: callbackUrl,
+                        emailRedirectTo: emailCallbackUrl,
                       );
                       if (mounted) {
                         setState(
@@ -251,7 +252,7 @@ class _AccountPageState extends State<AccountPage> {
                   : () => action(() async {
                       await client.auth.resetPasswordForEmail(
                         email.text.trim(),
-                        redirectTo: callbackUrl,
+                        redirectTo: emailCallbackUrl,
                       );
                       if (mounted) {
                         setState(
@@ -262,19 +263,6 @@ class _AccountPageState extends State<AccountPage> {
                     }),
               child: const Text('Şifremi unuttum'),
             ),
-            if (const bool.fromEnvironment('GOOGLE_AUTH_ENABLED'))
-              OutlinedButton(
-                onPressed: busy
-                    ? null
-                    : () => action(() async {
-                        await client.auth.signInWithOAuth(
-                          OAuthProvider.google,
-                          redirectTo: callbackUrl,
-                          authScreenLaunchMode: LaunchMode.externalApplication,
-                        );
-                      }),
-                child: const Text('Google ile devam et'),
-              ),
           ] else ...[
             const SizedBox(height: 20),
             if (owner == null)

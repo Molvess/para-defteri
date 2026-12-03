@@ -10,7 +10,7 @@ Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 | --- | --- | --- |
 | 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed | Verify installation on an existing device with its original signing key |
 | 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
-| 2 | Email sign-in, confirmation callback, password reset UI, account binding and RLS installed | Google provider is still disabled; authenticated live-device test |
+| 2 | Email sign-in, confirmation callback, password reset UI, account binding and RLS installed | Public email delivery requires custom SMTP; choose a free route, then live-device test |
 | 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented | Two-device and interrupted-upload live test; closed-app background scheduling |
 | 4 | Revision restore and deletion recovery implemented | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
 
@@ -28,13 +28,10 @@ The Flutter app requires `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as
 nor a database password belongs in the mobile app. Android debug builds use a
 debug signing key and cannot replace an existing differently signed install
 without risking its local data. Verify the original signing identity first.
-The Google button is shown only in builds with
-`--dart-define=GOOGLE_AUTH_ENABLED=true`, after the Supabase Google provider is
-configured with a valid Google Cloud OAuth web client.
-On 2026-12-03, Google Cloud login became available, but the Browser Use service
-ran out of credits before the OAuth setup could be verified or completed.
-Supabase's public Auth settings still returned `google: false`. Do not enable
-the button in a build until the provider is verified as active.
+Google sign-in was removed from the Flutter UI and is not configured on the
+Supabase project. The deep link remains for email confirmation and password
+recovery. Supabase's default SMTP only sends to project team addresses;
+see `docs/FREE_AUTH_OPTIONS.md` before selecting a public sign-in method.
 
 ## 0. Baseline
 - Preserve existing uncommitted icon, .gitignore and gradlew changes.
@@ -52,7 +49,7 @@ the button in a build until the provider is verified as active.
 
 ## 2. Authentication
 - Keep offline local use available without an account.
-- Add Google and email/password authentication plus password reset.
+- Add email/password authentication plus password reset; decide on any additional sign-in method separately.
 - Require explicit confirmation before binding an existing local ledger to an account.
 - Isolate cached data and pending operations by account; never send one account's queue as another.
 - Enforce ownership using Supabase RLS; no service-role credentials in the application.
