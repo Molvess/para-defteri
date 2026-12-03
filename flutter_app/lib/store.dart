@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'ledger.dart';
+import 'sync_journal.dart';
 
 class LedgerStore extends ChangeNotifier {
   final Database db;
@@ -24,7 +25,7 @@ class LedgerStore extends ChangeNotifier {
     final db = await f.openDatabase(
       location,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (db, version) async {
           await db.execute(
             'CREATE TABLE debts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)',
@@ -35,12 +36,16 @@ class LedgerStore extends ChangeNotifier {
           await db.execute(
             'CREATE TABLE settings (id TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)',
           );
+          await SyncJournal.install(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await db.execute(
               'CREATE TABLE settings (id TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)',
             );
+          }
+          if (oldVersion < 3) {
+            await SyncJournal.install(db);
           }
         },
       ),
