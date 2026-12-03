@@ -270,6 +270,7 @@ class _AccountPageState extends State<AccountPage> {
                         await client.auth.signInWithOAuth(
                           OAuthProvider.google,
                           redirectTo: callbackUrl,
+                          authScreenLaunchMode: LaunchMode.externalApplication,
                         );
                       }),
                 child: const Text('Google ile devam et'),
