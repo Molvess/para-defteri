@@ -96,4 +96,78 @@ void main() {
       expect(requests, contains('/rest/v1/rpc/get_ledger_snapshot'));
     },
   );
+
+  test(
+    'JSON import adopts cloud identities and keeps the local photo',
+    () async {
+      const localPerson = Person('Işık', [], photo: 'aGVsbG8=');
+      const debt = Debt(
+        id: 'same-debt',
+        name: 'Işık',
+        cents: 100,
+        description: '',
+        date: '03/12/2026',
+        income: true,
+        paid: false,
+        createdAt: 1,
+      );
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-key',
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/rpc/get_ledger_snapshot')) {
+            return http.Response(
+              jsonEncode({
+                'cursor': 2,
+                'items': [
+                  {
+                    'remote_id': 'remote-person',
+                    'kind': 'people',
+                    'payload': const Person('Işık', []).toJson(),
+                    'deleted': false,
+                    'revision': 1,
+                  },
+                  {
+                    'remote_id': 'remote-debt',
+                    'kind': 'debts',
+                    'payload': debt.toJson(),
+                    'deleted': false,
+                    'revision': 1,
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
+          return http.Response(
+            '[]',
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      final store = await LedgerStore.open(
+        path: inMemoryDatabasePath,
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(() async {
+        await store.db.close();
+        client.dispose();
+      });
+      await store.savePerson(localPerson);
+      await store.saveDebt(debt);
+      await CloudSync(store, client).pull();
+      expect(store.people['ışık']!.photo, localPerson.photo);
+      expect(store.debts.single.id, debt.id);
+      final records = await store.db.query('sync_records');
+      expect(records.map((r) => r['remote_id']).toSet(), {
+        'remote-person',
+        'remote-debt',
+      });
+      expect((await store.db.query('sync_outbox')).length, 1);
+    },
+  );
 }

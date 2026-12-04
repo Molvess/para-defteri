@@ -217,23 +217,103 @@ class CloudSync {
         : kind == 'debts'
         ? payload!['id'] as String
         : personKey(payload!['name'] as String);
-    if (matches.isEmpty) {
-      final collision = await tx.query(
-        'sync_records',
-        where: 'kind = ? AND local_id = ?',
-        whereArgs: [kind, localId],
-      );
-      if (collision.isNotEmpty) {
-        throw StateError('Yerel kayıt kimliği çakışıyor: $localId');
-      }
-    }
+    final collision = matches.isEmpty
+        ? await tx.query(
+            'sync_records',
+            where: 'kind = ? AND local_id = ?',
+            whereArgs: [kind, localId],
+          )
+        : <Map<String, Object?>>[];
     final unsent = await tx.query(
       'sync_outbox',
       where: 'kind = ? AND local_id = ?',
       whereArgs: [kind, localId],
     );
-    if (unsent.isNotEmpty) {
-      throw StateError('Çakışan değişiklik var: $kind/$localId');
+    if (collision.isNotEmpty || unsent.isNotEmpty) {
+      if (event['deleted'] == true ||
+          payload == null ||
+          (collision.isNotEmpty &&
+              (collision.single['server_revision'] as int) != 0)) {
+        throw StateError('Çakışan değişiklik var: $kind/$localId');
+      }
+      final localRows = await tx.query(
+        kind,
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+      if (localRows.isEmpty) {
+        throw StateError('Çakışan değişiklik var: $kind/$localId');
+      }
+      final local = Map<String, dynamic>.from(
+        jsonDecode(localRows.single['payload'] as String) as Map,
+      );
+      Map<String, dynamic> merged;
+      if (kind == 'people') {
+        final cloudPerson = Person.fromJson(payload);
+        final localPerson = Person.fromJson(local);
+        final accounts = {
+          for (final account in cloudPerson.accounts) account.iban: account,
+          for (final account in localPerson.accounts) account.iban: account,
+        };
+        merged = Person(
+          localPerson.name,
+          accounts.values.toList(),
+          avatar: localPerson.avatar.isNotEmpty
+              ? localPerson.avatar
+              : cloudPerson.avatar,
+          photo: localPerson.photo.isNotEmpty
+              ? localPerson.photo
+              : cloudPerson.photo,
+        ).toJson();
+      } else if (kind == 'debts' &&
+          jsonEncode(Debt.fromJson(local).toJson()) ==
+              jsonEncode(Debt.fromJson(payload).toJson())) {
+        merged = payload;
+      } else {
+        throw StateError('Çakışan değişiklik var: $kind/$localId');
+      }
+      await tx.update(
+        'sync_state',
+        {'value': '1'},
+        where: 'id = ?',
+        whereArgs: ['applying_remote'],
+      );
+      try {
+        await tx.update(
+          kind,
+          {'payload': jsonEncode(merged)},
+          where: 'id = ?',
+          whereArgs: [localId],
+        );
+        await tx.update(
+          'sync_records',
+          {'remote_id': remoteId, 'server_revision': revision, 'deleted': 0},
+          where: 'kind = ? AND local_id = ?',
+          whereArgs: [kind, localId],
+        );
+        if (jsonEncode(merged) == jsonEncode(payload)) {
+          await tx.delete(
+            'sync_outbox',
+            where: 'kind = ? AND local_id = ?',
+            whereArgs: [kind, localId],
+          );
+        } else {
+          await tx.rawUpdate(
+            '''UPDATE sync_outbox
+            SET remote_id = ?, payload = ?, operation_id = lower(hex(randomblob(16)))
+            WHERE kind = ? AND local_id = ?''',
+            [remoteId, jsonEncode(merged), kind, localId],
+          );
+        }
+      } finally {
+        await tx.update(
+          'sync_state',
+          {'value': '0'},
+          where: 'id = ?',
+          whereArgs: ['applying_remote'],
+        );
+      }
+      return true;
     }
     await tx.update(
       'sync_state',
