@@ -12,8 +12,8 @@ Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 | 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed; isolated test APK installed on a real device | Locate the existing install's signing key before an in-place production update |
 | 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
 | 2 | Email sign-in, confirmation callback, account binding, RLS and Brevo custom SMTP configured; live signup and Android callback passed | Live password-reset test |
-| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; one-device upload and delete sync passed | Two-device and interrupted-upload live test; closed-app background scheduling |
-| 4 | Revision restore and deletion recovery implemented; deletion tombstone and second revision verified live | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
+| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; two independent installations exchanged an add and a delete | Interrupted-upload live test; closed-app background scheduling |
+| 4 | Revision restore and deletion recovery implemented; fresh-install person restore and cross-install revision restore passed | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
 
 The Supabase project contains `ledger_items`, `ledger_operations`,
 `ledger_history`, `apply_ledger_change`, and `get_ledger_snapshot`.
@@ -60,10 +60,21 @@ records, and the app reported zero pending operations. The receivable was then
 deleted through the app. Supabase `ledger_operations` contained revision 2 for
 that debt and `ledger_items.deleted` became `true`; the app showed zero debts
 and zero pending operations after sync. This checks upload, acknowledgement,
-and deletion propagation on one device. It does not establish two-device
-conflict handling or fresh-install recovery.
+and deletion propagation on one device.
 
-The synthetic person remains in the isolated test ledger because the current
+A second isolated `cloudrestore` package was installed with a fresh, empty
+local database. After sign-in and explicit account binding it restored the
+synthetic person, while the deleted debt stayed absent. A new synthetic 2 TL
+receivable added in this second installation appeared in `cloudtest`. Deleting
+it in `cloudtest` removed it from `cloudrestore`. The second installation then
+restored that debt's first revision through the history screen. It reappeared
+in both installations, proving that recovery creates a synced new version.
+The 2 TL debt was deleted again through the app and disappeared from both
+installations. Both ended with zero active debts. These checks use two isolated
+app installations on one physical device; they do not cover concurrent edits,
+interrupted transfer, or restoration of photo, IBAN, and reminder data.
+
+The synthetic person remains in the isolated test ledgers because the current
 person editor has no person-delete action. It has no IBAN, photo, or debt.
 Do not treat this test ledger as a production migration. The original installed
 app and its local data were not modified. Its signing certificate differs

@@ -28,6 +28,13 @@ APK'nın paket kimliğini kurmadan önce kontrol edin. Bu paket
 yan yana kurulur; normal derleme kimliği değişmez. Test sürümündeki kayıtlar
 mevcut kurulumun kayıtları değildir.
 
+Boş bir ikinci kurulumda buluttan geri yüklemeyi sınamak için aynı `android`
+klasöründe `./gradlew :app:assembleRelease -PcloudRestoreInstall=true`
+çalıştırın ve APK'nın paket kimliğini doğrulayın. Bu sürüm
+`com.molvess.para_defteri_flutter.cloudrestore` kimliğiyle ayrı yerel veri
+alanına kurulur. Derlemeler aynı APK çıkış yolunu kullandığından, her test
+APK'sını diğer varyantı derlemeden önce ayrı bir adla kopyalayın.
+
 Fotoğraf/dosya erişim onayları ve Play Protect mesajları için [güvenlik notları](SECURITY.md).
 
 ## Lisans

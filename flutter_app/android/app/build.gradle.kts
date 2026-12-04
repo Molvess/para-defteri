@@ -6,6 +6,7 @@ plugins {
 
 android {
     val cloudTestInstall = providers.gradleProperty("cloudTestInstall").orNull == "true"
+    val cloudRestoreInstall = providers.gradleProperty("cloudRestoreInstall").orNull == "true"
     namespace = "com.molvess.para_defteri_flutter"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -17,12 +18,16 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = if (cloudTestInstall) {
+        applicationId = if (cloudRestoreInstall) {
+            "com.molvess.para_defteri_flutter.cloudrestore"
+        } else if (cloudTestInstall) {
             "com.molvess.para_defteri_flutter.cloudtest"
         } else {
             "com.molvess.para_defteri_flutter"
         }
-        manifestPlaceholders["appLabel"] = if (cloudTestInstall) {
+        manifestPlaceholders["appLabel"] = if (cloudRestoreInstall) {
+            "Para Defteri Geri Yukleme Test"
+        } else if (cloudTestInstall) {
             "Para Defteri Bulut Test"
         } else {
             "Para Defteri Flutter"
