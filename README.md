@@ -1,6 +1,19 @@
 # Para Defteri
 
-Herkesin faydalanabilmesi için geliştirilen, MIT lisanslı açık kaynak borç/alacak takip uygulaması. Kayıtlar cihazda yerel olarak saklanır.
+Herkesin faydalanabilmesi için geliştirilen, MIT lisanslı açık kaynak borç/alacak takip uygulaması. Kayıtlar cihazda yerel olarak saklanır; Flutter sürümünde isteğe bağlı Supabase hesabı ve bulut eşitlemesi bulunur.
+
+## Bulut deneme dalı
+
+Bu dal geliştirme aşamasındadır. Doğrudan indirilebilen iki Android APK'sı:
+
+| APK | Paket kimliği | Kullanım |
+| --- | --- | --- |
+| [Para Defteri Bulut Test](apk/para-defteri-bulut-test.apk) | `com.molvess.para_defteri_flutter.cloudtest` | İlk bağımsız test kurulumu |
+| [Para Defteri Geri Yükleme Test](apk/para-defteri-geri-yukleme-test.apk) | `com.molvess.para_defteri_flutter.cloudrestore` | Boş kurulumdan geri yükleme ve ikinci kurulum testi |
+
+İki APK da aynı uygulama kodunu ve JSON içe aktarma çakışması düzeltmesini içerir. Ayrı yerel veritabanları kullanırlar. Mevcut `com.molvess.para_defteri_flutter` kurulumunun imzası bu derlemelerden farklıdır; onu kaldırmayın veya üzerine bu APK'ları yüklemeye çalışmayın. Mevcut kayıtları taşımadan önce uygulama içinden JSON yedeği alın. JSON içe aktarma mevcut kayıtlarla birleştirme yapar; hesap bağlama ve bulut eşitlemesini ayrıca başlatmanız gerekir.
+
+Canlı testlerde e-posta kaydı, iki kurulum arası eşitleme, çevrimdışı kuyruk ve geçmişten geri alma çalıştı. Fotoğraf, IBAN ve hatırlatıcıların tümüyle yeni kurulumda geri gelmesi, eşzamanlı düzenleme ve uygulama kapalıyken eşitleme hâlâ inceleniyor. Ayrıntılı durum [bulut yol haritasında](docs/ONLINE_ROADMAP.md). Hata bildirimi açarken gerçek JSON yedeği, fotoğraf, IBAN veya borç bilgisi paylaşmayın.
 
 ## Sürümler
 
