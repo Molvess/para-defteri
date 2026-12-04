@@ -1,6 +1,7 @@
 # Para Defteri: local-first cloud roadmap
 
-Status (2026-12-03): phases 0-1 implemented; phases 2-4 partly implemented.
+Status (2026-12-04): phases 0-2 implemented, with the existing-install
+signing gate still open; phases 3-4 partly implemented and live-tested.
 Baseline: e635b80ce4bb32bb688cd5c8ae79023e980dc8d0.
 Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 
@@ -8,11 +9,11 @@ Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 
 | Phase | Status | Remaining gate |
 | --- | --- | --- |
-| 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed | Verify installation on an existing device with its original signing key |
+| 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed; isolated test APK installed on a real device | Locate the existing install's signing key before an in-place production update |
 | 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
-| 2 | Email sign-in, confirmation callback, password reset UI, account binding, RLS and Brevo custom SMTP configured | Live signup, email delivery and Android callback test |
-| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented | Two-device and interrupted-upload live test; closed-app background scheduling |
-| 4 | Revision restore and deletion recovery implemented | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
+| 2 | Email sign-in, confirmation callback, account binding, RLS and Brevo custom SMTP configured; live signup and Android callback passed | Live password-reset test |
+| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; one-device upload and delete sync passed | Two-device and interrupted-upload live test; closed-app background scheduling |
+| 4 | Revision restore and deletion recovery implemented; deletion tombstone and second revision verified live | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
 
 The Supabase project contains `ledger_items`, `ledger_operations`,
 `ledger_history`, `apply_ledger_change`, and `get_ledger_snapshot`.
@@ -41,9 +42,33 @@ the verified `auth.molvess.me` domain and the verified sender
 confirmation are enabled, and `com.molvess.paradefteri://auth-callback/` is
 allow-listed. Brevo reported all four DNS records matched and authenticated
 the domain on 2026-12-03. The SMTP password is stored in Supabase, not this
-repository. Delivery and callback still need a real signup on a device; the
-Brevo transactional log had no sends when configuration was checked.
+repository. On 2026-12-04, a real signup on the isolated Android test package
+completed. Supabase showed a confirmed email account and a subsequent sign-in.
+Brevo's transactional log showed the confirmation message as sent, delivered,
+opened, and clicked. The app displayed the signed-in account, so the Android
+callback and session restoration worked. The user entered their own password;
+it was not handled or stored in this repository.
 See `docs/FREE_AUTH_OPTIONS.md` for the free-plan limits.
+
+## Live device test, 2026-12-04
+
+On an Infinix X6870 (Android 16), the isolated `cloudtest` package was
+installed without changing the existing app. An empty test ledger was bound
+to the confirmed account. A synthetic `CLOUD_TEST_20261204` person and 1 TL
+receivable were added through the app. Supabase `ledger_items` contained both
+records, and the app reported zero pending operations. The receivable was then
+deleted through the app. Supabase `ledger_operations` contained revision 2 for
+that debt and `ledger_items.deleted` became `true`; the app showed zero debts
+and zero pending operations after sync. This checks upload, acknowledgement,
+and deletion propagation on one device. It does not establish two-device
+conflict handling or fresh-install recovery.
+
+The synthetic person remains in the isolated test ledger because the current
+person editor has no person-delete action. It has no IBAN, photo, or debt.
+Do not treat this test ledger as a production migration. The original installed
+app and its local data were not modified. Its signing certificate differs
+from the key available in this workspace, so the new normal-package APK cannot
+replace that installation without the original key.
 
 ## 0. Baseline
 - Preserve existing uncommitted icon, .gitignore and gradlew changes.
