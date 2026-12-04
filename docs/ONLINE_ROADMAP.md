@@ -12,7 +12,7 @@ Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 | 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed; isolated test APK installed on a real device | Locate the existing install's signing key before an in-place production update |
 | 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
 | 2 | Email sign-in, confirmation callback, account binding, RLS and Brevo custom SMTP configured; live signup and Android callback passed | Live password-reset test |
-| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; two independent installations exchanged an add and a delete | Interrupted-upload live test; closed-app background scheduling |
+| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; two independent installations exchanged changes and an offline write drained after reconnection | In-flight interruption test; closed-app background scheduling |
 | 4 | Revision restore and deletion recovery implemented; fresh-install person restore and cross-install revision restore passed | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
 
 The Supabase project contains `ledger_items`, `ledger_operations`,
@@ -73,6 +73,15 @@ The 2 TL debt was deleted again through the app and disappeared from both
 installations. Both ended with zero active debts. These checks use two isolated
 app installations on one physical device; they do not cover concurrent edits,
 interrupted transfer, or restoration of photo, IBAN, and reminder data.
+
+For an offline retry check, Android's per-package network control denied only
+the `cloudrestore` test app. A synthetic 3 TL receivable remained usable
+locally, the account screen showed one pending operation and an actionable
+network error, and no other app's network setting was changed. After restoring
+the original network control state, a sync cleared the queue and the debt
+appeared in `cloudtest`. The 3 TL debt was deleted through the app and both
+installations again showed zero active debts. The test covered an offline
+write, not a connection drop during an in-flight request.
 
 The synthetic person remains in the isolated test ledgers because the current
 person editor has no person-delete action. It has no IBAN, photo, or debt.
