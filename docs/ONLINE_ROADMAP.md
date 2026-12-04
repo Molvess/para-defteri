@@ -27,9 +27,13 @@ The Flutter app includes this project's public Supabase URL and publishable
 key as defaults, so an ordinary APK build shows the account screen. They can
 still be overridden with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` build
 defines. Neither a service-role key nor a database password belongs in the
-mobile app. Android debug builds use a
-debug signing key and cannot replace an existing differently signed install
-without risking its local data. Verify the original signing identity first.
+mobile app. Android debug builds use a debug signing key and cannot replace an
+existing differently signed install without risking its local data. On the
+connected Infinix X6870, the existing Flutter install and this workspace's
+release APK had different certificate fingerprints. No in-place update was
+attempted. A separate `cloudtest` package was installed alongside the original
+for live checks. Production migration needs the original signing key, or an
+explicit JSON export/import into a new package identity.
 Google sign-in was removed from the Flutter UI and is not configured on the
 Supabase project. Brevo Free SMTP is configured on the Supabase project with
 the verified `auth.molvess.me` domain and the verified sender

@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    val cloudTestInstall = providers.gradleProperty("cloudTestInstall").orNull == "true"
     namespace = "com.molvess.para_defteri_flutter"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -16,7 +17,16 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.molvess.para_defteri_flutter"
+        applicationId = if (cloudTestInstall) {
+            "com.molvess.para_defteri_flutter.cloudtest"
+        } else {
+            "com.molvess.para_defteri_flutter"
+        }
+        manifestPlaceholders["appLabel"] = if (cloudTestInstall) {
+            "Para Defteri Bulut Test"
+        } else {
+            "Para Defteri Flutter"
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
