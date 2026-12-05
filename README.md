@@ -15,6 +15,8 @@ Bu dal geliştirme aşamasındadır. Doğrudan indirilebilen iki Android APK'sı
 
 Canlı testlerde e-posta kaydı, iki kurulum arası eşitleme, çevrimdışı kuyruk ve geçmişten geri alma çalıştı. Fotoğraf, IBAN ve hatırlatıcıların tümüyle yeni kurulumda geri gelmesi, eşzamanlı düzenleme ve uygulama kapalıyken eşitleme hâlâ inceleniyor. Ayrıntılı durum [bulut yol haritasında](docs/ONLINE_ROADMAP.md). Hata bildirimi açarken gerçek JSON yedeği, fotoğraf, IBAN veya borç bilgisi paylaşmayın.
 
+Issue #2 için hesap ekranındaki eşitleme göstergesi, okunur tarih, kişi silme, şifre görünürlüğü ve doğrudan IBAN seçimi eklendi. Yerel değişiklikler açık uygulamada otomatik eşitlenir; ağ yoksa kuyruğa alınır. Kişi fotoğrafı yerel JSON kaydında ve hesap bağlıyken buluta gönderilen kişi verisinde tutulur. Kişi silme, bağlı borçlar varken engellenir; önce ilgili borçlar kaldırılmalıdır. Bu derlemeler deneme sürümüdür; gerçek verilerin farklı cihazda fotoğraf ve hatırlatıcılarla geri gelişini ayrıca doğrulayın.
+
 ## Sürümler
 
 - **Flutter / Dart:** [flutter_app](flutter_app/) — kişi fotoğrafları, çoklu IBAN, borç düzenleme, filtreler, kişi toplamları, Keep metni aktarımı ve CSV/JSON yedekleme. [Kurulum ve veri taşıma notları](flutter_app/NOTES.md).
