@@ -229,6 +229,32 @@ class CloudSync {
       where: 'kind = ? AND local_id = ?',
       whereArgs: [kind, localId],
     );
+    if (unsent.isNotEmpty &&
+        unsent.single['deleted'] == 1 &&
+        (collision.isEmpty ||
+            (collision.single['server_revision'] as int) == 0)) {
+      await tx.update(
+        'sync_records',
+        {'remote_id': remoteId, 'server_revision': revision, 'deleted': 1},
+        where: 'kind = ? AND local_id = ?',
+        whereArgs: [kind, localId],
+      );
+      if (event['deleted'] == true) {
+        await tx.delete(
+          'sync_outbox',
+          where: 'kind = ? AND local_id = ?',
+          whereArgs: [kind, localId],
+        );
+      } else {
+        await tx.update(
+          'sync_outbox',
+          {'remote_id': remoteId},
+          where: 'kind = ? AND local_id = ?',
+          whereArgs: [kind, localId],
+        );
+      }
+      return false;
+    }
     if (collision.isNotEmpty || unsent.isNotEmpty) {
       if (event['deleted'] == true ||
           payload == null ||

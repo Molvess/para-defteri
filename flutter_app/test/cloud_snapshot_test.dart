@@ -170,4 +170,73 @@ void main() {
       expect((await store.db.query('sync_outbox')).length, 1);
     },
   );
+
+  test('pending deletion keeps the local tombstone after cloud pull', () async {
+    const debt = Debt(
+      id: 'same-debt',
+      name: 'Işık',
+      cents: 100,
+      description: '',
+      date: '03/12/2026',
+      income: true,
+      paid: false,
+      createdAt: 1,
+    );
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-key',
+      httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/rpc/get_ledger_snapshot')) {
+          return http.Response(
+            jsonEncode({
+              'cursor': 1,
+              'items': [
+                {
+                  'remote_id': 'cloud-debt',
+                  'kind': 'debts',
+                  'payload': debt.toJson(),
+                  'deleted': false,
+                  'revision': 3,
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }
+        return http.Response(
+          '[]',
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }),
+    );
+    final store = await LedgerStore.open(
+      path: inMemoryDatabasePath,
+      factory: databaseFactoryFfi,
+    );
+    addTearDown(() async {
+      await store.db.close();
+      client.dispose();
+    });
+    await store.saveDebt(debt);
+    await store.clearLedger();
+    await CloudSync(store, client).pull();
+    expect(store.debts, isEmpty);
+    final pending = (await store.db.query(
+      'sync_outbox',
+      where: 'kind = ?',
+      whereArgs: ['debts'],
+    )).single;
+    expect(pending['deleted'], 1);
+    expect(pending['remote_id'], 'cloud-debt');
+    final record = (await store.db.query(
+      'sync_records',
+      where: 'kind = ?',
+      whereArgs: ['debts'],
+    )).single;
+    expect(record['server_revision'], 3);
+  });
 }

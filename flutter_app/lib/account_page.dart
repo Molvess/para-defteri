@@ -24,8 +24,7 @@ class AccountPage extends StatefulWidget {
   State<AccountPage> createState() => _AccountPageState();
 }
 
-class _AccountPageState extends State<AccountPage>
-    with SingleTickerProviderStateMixin {
+class _AccountPageState extends State<AccountPage> {
   // Email confirmation and password recovery both return through this link.
   static const emailCallbackUrl = 'com.molvess.paradefteri://auth-callback/';
   final email = TextEditingController();
@@ -34,12 +33,7 @@ class _AccountPageState extends State<AccountPage>
   StreamSubscription<AuthState>? authSubscription;
   bool recoveringPassword = false;
   bool busy = false;
-  bool syncing = false;
   bool passwordVisible = false;
-  late final AnimationController scan = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 2),
-  );
   String? message;
   String? owner;
   int pending = 0;
@@ -78,7 +72,6 @@ class _AccountPageState extends State<AccountPage>
     email.dispose();
     password.dispose();
     newPassword.dispose();
-    scan.dispose();
     super.dispose();
   }
 
@@ -155,242 +148,188 @@ class _AccountPageState extends State<AccountPage>
     final user = client.auth.currentUser;
     return Scaffold(
       appBar: AppBar(title: const Text('Hesap ve yedekleme')),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.all(20),
         children: [
-          ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(
-                user == null
-                    ? 'Yerel kullanım'
-                    : 'Giriş: ${user.email ?? user.id}',
-              ),
-              const SizedBox(height: 8),
-              Text(
-                owner == null
-                    ? 'Bu defter henüz bir hesaba bağlı değil.'
-                    : owner == user?.id
-                    ? 'Bu defter giriş yaptığınız hesaba bağlı.'
-                    : 'Bu defter farklı bir hesaba bağlı. Eşitleme kapalı.',
-              ),
-              Text('Gönderilmeyi bekleyen işlem: $pending'),
-              Text(
-                lastSync == null
-                    ? 'Henüz başarılı eşitleme yok.'
-                    : 'Son başarılı eşitleme: ${displayDate(lastSync)}',
-              ),
-              if (user != null && lastError != null)
-                Text('Son eşitleme hatası: $lastError'),
-              if (message != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(message!),
-                ),
-              if (recoveringPassword && user != null) ...[
-                const SizedBox(height: 20),
-                TextField(
-                  controller: newPassword,
-                  obscureText: !passwordVisible,
-                  decoration: InputDecoration(
-                    labelText: 'Yeni şifre',
-                    suffixIcon: IconButton(
-                      tooltip: passwordVisible
-                          ? 'Şifreyi gizle'
-                          : 'Şifreyi göster',
-                      onPressed: () =>
-                          setState(() => passwordVisible = !passwordVisible),
-                      icon: Icon(
-                        passwordVisible
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => action(() async {
-                          if (newPassword.text.length < 8) {
-                            throw StateError('Şifre en az 8 karakter olmalı.');
-                          }
-                          await client.auth.updateUser(
-                            UserAttributes(password: newPassword.text),
-                          );
-                          newPassword.clear();
-                          if (mounted) {
-                            setState(() {
-                              recoveringPassword = false;
-                              message = 'Şifre güncellendi.';
-                            });
-                            widget.onRecoveryDone?.call();
-                          }
-                        }),
-                  child: const Text('Yeni şifreyi kaydet'),
-                ),
-              ],
-              if (user == null) ...[
-                const SizedBox(height: 20),
-                TextField(
-                  controller: email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'E-posta'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: password,
-                  obscureText: !passwordVisible,
-                  decoration: InputDecoration(
-                    labelText: 'Şifre',
-                    suffixIcon: IconButton(
-                      tooltip: passwordVisible
-                          ? 'Şifreyi gizle'
-                          : 'Şifreyi göster',
-                      onPressed: () =>
-                          setState(() => passwordVisible = !passwordVisible),
-                      icon: Icon(
-                        passwordVisible
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => action(() async {
-                          await client.auth.signInWithPassword(
-                            email: email.text.trim(),
-                            password: password.text,
-                          );
-                          if (mounted) setState(() {});
-                        }),
-                  child: const Text('Giriş yap'),
-                ),
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => action(() async {
-                          await client.auth.signUp(
-                            email: email.text.trim(),
-                            password: password.text,
-                            emailRedirectTo: emailCallbackUrl,
-                          );
-                          if (mounted) {
-                            setState(
-                              () => message = 'E-posta doğrulama bağlantısını kontrol edin.',
-                            );
-                          }
-                        }),
-                  child: const Text('E-posta ile kayıt ol'),
-                ),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => action(() async {
-                          await client.auth.resetPasswordForEmail(
-                            email.text.trim(),
-                            redirectTo: emailCallbackUrl,
-                          );
-                          if (mounted) {
-                            setState(
-                              () => message =
-                                  'Şifre sıfırlama bağlantısı gönderildi.',
-                            );
-                          }
-                        }),
-                  child: const Text('Şifremi unuttum'),
-                ),
-              ] else ...[
-                const SizedBox(height: 20),
-                if (owner == null)
-                  FilledButton(
-                    onPressed: busy ? null : () => action(connectLedger),
-                    child: const Text('Yerel defterimi hesaba bağla'),
-                  ),
-                if (owner == user.id)
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : () => action(() async {
-                            setState(() {
-                              syncing = true;
-                              scan.repeat();
-                            });
-                            try {
-                              await CloudSync(widget.store, client).run();
-                              if (mounted) {
-                                setState(
-                                  () => message = 'Eşitleme tamamlandı.',
-                                );
-                              }
-                            } finally {
-                              scan.stop();
-                              if (mounted) setState(() => syncing = false);
-                            }
-                          }),
-                    child: const Text('Şimdi eşitle'),
-                  ),
-                if (owner == user.id)
-                  OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => RecoveryPage(
-                                sync: CloudSync(widget.store, client),
-                              ),
-                            ),
-                          ),
-                    child: const Text('Değişiklik geçmişi'),
-                  ),
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => action(() async {
-                          try {
-                            await client.auth.signOut();
-                          } on AuthException {
-                            if (client.auth.currentUser != null) rethrow;
-                          }
-                          await widget.store.db.delete(
-                            'sync_state',
-                            where: 'id = ?',
-                            whereArgs: ['last_error'],
-                          );
-                          if (mounted) setState(() {});
-                        }),
-                  child: const Text('Çıkış yap'),
-                ),
-              ],
-            ],
+          Text(
+            user == null ? 'Yerel kullanım' : 'Giriş: ${user.email ?? user.id}',
           ),
-          if (syncing)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: scan,
-                  builder: (context, _) => Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment(0, scan.value * 4 - 2),
-                        end: Alignment(0, scan.value * 4 - 1),
-                        colors: [
-                          Colors.transparent,
-                          Theme.of(context).colorScheme.primary
-                              .withValues(alpha: .22),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                    child: const Center(child: Text('Eşitleniyor…')),
+          const SizedBox(height: 8),
+          Text(
+            owner == null
+                ? 'Bu defter henüz bir hesaba bağlı değil.'
+                : owner == user?.id
+                ? 'Bu defter giriş yaptığınız hesaba bağlı.'
+                : 'Bu defter farklı bir hesaba bağlı. Eşitleme kapalı.',
+          ),
+          Text('Gönderilmeyi bekleyen işlem: $pending'),
+          Text(
+            lastSync == null
+                ? 'Henüz başarılı eşitleme yok.'
+                : 'Son başarılı eşitleme: ${displayDate(lastSync)}',
+          ),
+          if (user != null && lastError != null)
+            Text('Son eşitleme hatası: $lastError'),
+          if (message != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(message!),
+            ),
+          if (recoveringPassword && user != null) ...[
+            const SizedBox(height: 20),
+            TextField(
+              controller: newPassword,
+              obscureText: !passwordVisible,
+              decoration: InputDecoration(
+                labelText: 'Yeni şifre',
+                suffixIcon: IconButton(
+                  tooltip: passwordVisible ? 'Şifreyi gizle' : 'Şifreyi göster',
+                  onPressed: () =>
+                      setState(() => passwordVisible = !passwordVisible),
+                  icon: Icon(
+                    passwordVisible ? Icons.visibility_off : Icons.visibility,
                   ),
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      if (newPassword.text.length < 8) {
+                        throw StateError('Şifre en az 8 karakter olmalı.');
+                      }
+                      await client.auth.updateUser(
+                        UserAttributes(password: newPassword.text),
+                      );
+                      newPassword.clear();
+                      if (mounted) {
+                        setState(() {
+                          recoveringPassword = false;
+                          message = 'Şifre güncellendi.';
+                        });
+                        widget.onRecoveryDone?.call();
+                      }
+                    }),
+              child: const Text('Yeni şifreyi kaydet'),
+            ),
+          ],
+          if (user == null) ...[
+            const SizedBox(height: 20),
+            TextField(
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'E-posta'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: password,
+              obscureText: !passwordVisible,
+              decoration: InputDecoration(
+                labelText: 'Şifre',
+                suffixIcon: IconButton(
+                  tooltip: passwordVisible ? 'Şifreyi gizle' : 'Şifreyi göster',
+                  onPressed: () =>
+                      setState(() => passwordVisible = !passwordVisible),
+                  icon: Icon(
+                    passwordVisible ? Icons.visibility_off : Icons.visibility,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      await client.auth.signInWithPassword(
+                        email: email.text.trim(),
+                        password: password.text,
+                      );
+                      if (mounted) setState(() {});
+                    }),
+              child: const Text('Giriş yap'),
+            ),
+            OutlinedButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      await client.auth.signUp(
+                        email: email.text.trim(),
+                        password: password.text,
+                        emailRedirectTo: emailCallbackUrl,
+                      );
+                      if (mounted) {
+                        setState(
+                          () => message =
+                              'E-posta doğrulama bağlantısını kontrol edin.',
+                        );
+                      }
+                    }),
+              child: const Text('E-posta ile kayıt ol'),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      await client.auth.resetPasswordForEmail(
+                        email.text.trim(),
+                        redirectTo: emailCallbackUrl,
+                      );
+                      if (mounted) {
+                        setState(
+                          () => message =
+                              'Şifre sıfırlama bağlantısı gönderildi.',
+                        );
+                      }
+                    }),
+              child: const Text('Şifremi unuttum'),
+            ),
+          ] else ...[
+            const SizedBox(height: 20),
+            if (owner == null)
+              FilledButton(
+                onPressed: busy ? null : () => action(connectLedger),
+                child: const Text('Yerel defterimi hesaba bağla'),
+              ),
+            if (owner == user.id)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Ana ekranda aşağı çekerek eşitleyebilirsiniz.'),
+              ),
+            if (owner == user.id)
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => RecoveryPage(
+                            sync: CloudSync(widget.store, client),
+                          ),
+                        ),
+                      ),
+                child: const Text('Değişiklik geçmişi'),
+              ),
+            OutlinedButton(
+              onPressed: busy
+                  ? null
+                  : () => action(() async {
+                      try {
+                        await client.auth.signOut();
+                      } on AuthException {
+                        if (client.auth.currentUser != null) rethrow;
+                      }
+                      await widget.store.db.delete(
+                        'sync_state',
+                        where: 'id = ?',
+                        whereArgs: ['last_error'],
+                      );
+                      if (mounted) setState(() {});
+                    }),
+              child: const Text('Çıkış yap'),
+            ),
+          ],
         ],
       ),
     );
