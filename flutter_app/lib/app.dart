@@ -378,11 +378,39 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     builder: (_) => PeopleDialog(store: store, selectedKey: key),
   );
   Future<void> copyAccounts(Person? person) async {
-    if (person == null || person.accounts.length != 1) {
-      await people(person?.key);
+    if (person == null || person.accounts.isEmpty) return;
+    if (person.accounts.length == 1) {
+      await copyIban(context, person.accounts.single.iban);
       return;
     }
-    await copyIban(context, person.accounts.single.iban);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${person.name} · IBAN seç',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              for (final account in person.accounts)
+                ListTile(
+                  title: Text(account.label.isEmpty ? 'IBAN' : account.label),
+                  subtitle: Text(maskedIban(account.iban)),
+                  trailing: const Icon(Icons.copy),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    copyIban(context, account.iban);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> export(bool json) => action(() async {
@@ -1202,12 +1230,18 @@ class DebtCard extends StatelessWidget {
                   ),
                   label: Text(debt.paid ? 'Ödenecek yap' : 'Ödendi yap'),
                 ),
-                OutlinedButton.icon(
-                  onPressed: busy
-                      ? null
-                      : (person?.accounts.isNotEmpty == true ? copy : null),
-                  icon: const Icon(Icons.copy_outlined, size: 18),
-                  label: const Text('IBAN’ı kopyala'),
+                GestureDetector(
+                  onLongPress:
+                      person != null && person!.accounts.length > 2 && !busy
+                      ? copy
+                      : null,
+                  child: OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : (person?.accounts.isNotEmpty == true ? copy : null),
+                    icon: const Icon(Icons.copy_outlined, size: 18),
+                    label: const Text('IBAN’ı kopyala'),
+                  ),
                 ),
                 OutlinedButton.icon(
                   onPressed: busy ? null : remind,

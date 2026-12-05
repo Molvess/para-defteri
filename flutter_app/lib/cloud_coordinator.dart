@@ -15,6 +15,7 @@ class CloudCoordinator with WidgetsBindingObserver {
   Timer? _timer;
   StreamSubscription<AuthState>? _auth;
   bool _running = false;
+  bool _again = false;
   CloudCoordinator(this.store, this.client) {
     WidgetsBinding.instance.addObserver(this);
     store.addListener(schedule);
@@ -29,7 +30,10 @@ class CloudCoordinator with WidgetsBindingObserver {
   }
 
   Future<void> schedule() async {
-    if (_running) return;
+    if (_running) {
+      _again = true;
+      return;
+    }
     _running = true;
     try {
       final user = client.auth.currentUser;
@@ -42,6 +46,10 @@ class CloudCoordinator with WidgetsBindingObserver {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     } finally {
       _running = false;
+      if (_again) {
+        _again = false;
+        unawaited(schedule());
+      }
     }
   }
 

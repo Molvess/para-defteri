@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'cloud_sync.dart';
+import 'display_date.dart';
 
 class RecoveryPage extends StatefulWidget {
   final CloudSync sync;
@@ -40,7 +41,7 @@ class _RecoveryPageState extends State<RecoveryPage> {
                       : '${row['payload']?['name'] ?? 'Kişi'}',
                 ),
                 subtitle: Text(
-                  'Sürüm ${row['revision']} · ${row['changed_at']}',
+                  'Sürüm ${row['revision']} · ${displayDate(row['changed_at'])}',
                 ),
                 trailing: TextButton(
                   onPressed: busy

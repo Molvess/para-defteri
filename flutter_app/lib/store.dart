@@ -143,6 +143,14 @@ class LedgerStore extends ChangeNotifier {
     await reload();
   }
 
+  Future<void> deletePerson(Person person) async {
+    if (debts.any((debt) => debt.key == person.key)) {
+      throw StateError('Bu kişiye bağlı borçları önce silin.');
+    }
+    await db.delete('people', where: 'id = ?', whereArgs: [person.key]);
+    await reload();
+  }
+
   Future<int> importBatch(ImportBatch batch) async {
     if (batch.errors.isNotEmpty) {
       throw const FormatException(

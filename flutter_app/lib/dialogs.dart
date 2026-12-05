@@ -415,6 +415,45 @@ class _PeopleDialogState extends State<PeopleDialog> {
     context: context,
     builder: (_) => IbanEditor(person: p, old: old, store: widget.store),
   );
+  Future<void> removePerson(Person p) async {
+    if (widget.store.debts.any((debt) => debt.key == p.key)) {
+      setState(() => error = 'Bu kişiye bağlı borçları önce silin.');
+      return;
+    }
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Kişi silinsin mi?'),
+        content: Text(
+          '${p.name} ve kayıtlı IBAN bilgileri silinecek. Buluta bağlıysa silme diğer cihazlara da eşitlenir.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Sil'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.store.deletePerson(p);
+      if (mounted) setState(() => selected = null);
+    } catch (e) {
+      if (mounted) setState(() => error = errorText(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.store,
@@ -424,7 +463,17 @@ class _PeopleDialogState extends State<PeopleDialog> {
       final p = widget.store.people[selected];
       return AlertDialog(
         scrollable: true,
-        title: Text(p?.name ?? 'Kişiler ve IBAN'),
+        title: Row(
+          children: [
+            Expanded(child: Text(p?.name ?? 'Kişiler ve IBAN')),
+            if (p != null)
+              IconButton(
+                tooltip: 'Kişiyi sil',
+                onPressed: busy ? null : () => removePerson(p),
+                icon: const Icon(Icons.person_remove_outlined),
+              ),
+          ],
+        ),
         content: SizedBox(
           width: 500,
           height: p == null ? MediaQuery.sizeOf(context).height * .58 : null,
