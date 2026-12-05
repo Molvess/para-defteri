@@ -12,7 +12,7 @@ Canlı testlerde e-posta kaydı, iki kurulum arası eşitleme, çevrimdışı ku
 
 Issue #2 için hesap ekranındaki eşitleme göstergesi, okunur tarih, kişi silme, şifre görünürlüğü ve doğrudan IBAN seçimi eklendi. Yerel değişiklikler açık uygulamada otomatik eşitlenir; ağ yoksa kuyruğa alınır. Kişi fotoğrafı yerel JSON kaydında ve hesap bağlıyken buluta gönderilen kişi verisinde tutulur. Kişi silme, bağlı borçlar varken engellenir; önce ilgili borçlar kaldırılmalıdır. Bu derlemeler deneme sürümüdür; gerçek verilerin farklı cihazda fotoğraf ve hatırlatıcılarla geri gelişini ayrıca doğrulayın.
 
-Hesaptan çıkış yerel defteri silmez; hesap bağlı kayıtların buluta gönderimi yeniden giriş yapılana kadar durur. Ana ekranda aşağı çekmek eşitlemeyi başlatır. Araçlar menüsünde JSON/CSV aktarımı tek başlık altındadır; Keep aktarımı kaldırıldı. Toplu silme iki onay ister ve bağlı hesaptaki silme işlemlerini eşitleme kuyruğuna yazar. Uygulamayı kaldırmadan önce JSON yedeği alın.
+Hesaptan çıkış yerel defteri silmez; hesap bağlı kayıtların buluta gönderimi yeniden giriş yapılana kadar durur. Hesap kapalıyken toplu silme yalnızca cihazı temizler; sonraki girişte boş defter bulutun son durumundan geri alınır. Hesap açıkken toplu silme buluta da eşitlenir. Ana ekranda aşağı çekmek deniz tonlu tarama eşliğinde eşitlemeyi başlatır. Aktarım geçmişi kişi ve borç ayrıntıları yerine buluta gönderme, buluttan alma ve JSON/CSV dosya işlemlerini özetler. Önceki sürümün buluta gönderdiği silme işlemleri için, boş defterde hesap ekranında bulut geçmişinden kurtarma seçeneği vardır. Araçlar menüsünde JSON/CSV aktarımı tek başlık altındadır; Keep aktarımı kaldırıldı. Uygulamayı kaldırmadan önce JSON yedeği alın.
 
 ## Sürümler
 
