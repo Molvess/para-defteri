@@ -19,21 +19,11 @@ Brevo SMTP anahtarı yalnızca Supabase sunucusunda tutulur. Başka bir Supabase
 projesi için `--dart-define=SUPABASE_URL=...` ve
 `--dart-define=SUPABASE_PUBLISHABLE_KEY=...` kullanın.
 
-Mevcut Flutter kurulumunun imzası farklıysa APK'yı onun üzerine kurmayın.
-Telefon üzerinde güvenli deneme için önce normal Flutter release derlemesini
-hazırlayın, ardından `android` klasöründe
-`./gradlew :app:assembleRelease -PcloudTestInstall=true` çalıştırın. Üretilen
-APK'nın paket kimliğini kurmadan önce kontrol edin. Bu paket
-`com.molvess.para_defteri_flutter.cloudtest` kimliği ve ayrı yerel veri alanıyla
-yan yana kurulur; normal derleme kimliği değişmez. Test sürümündeki kayıtlar
-mevcut kurulumun kayıtları değildir.
-
-Boş bir ikinci kurulumda buluttan geri yüklemeyi sınamak için aynı `android`
-klasöründe `./gradlew :app:assembleRelease -PcloudRestoreInstall=true`
-çalıştırın ve APK'nın paket kimliğini doğrulayın. Bu sürüm
-`com.molvess.para_defteri_flutter.cloudrestore` kimliğiyle ayrı yerel veri
-alanına kurulur. Derlemeler aynı APK çıkış yolunu kullandığından, her test
-APK'sını diğer varyantı derlemeden önce ayrı bir adla kopyalayın.
+Derlemenin uygulama kimliği `com.molvess.para_defteri_flutter.cloudrestore`.
+Önceki Geri Yükleme Test kurulumu bu APK ile güncellenir. Eski Bulut Test ve
+özgün Flutter kurulumları farklı paket kimlikleriyle kalır; onların yerel
+verilerini bu APK otomatik devralmaz. Eski kurulumları kaldırmadan önce JSON
+yedeği alın ve yeni uygulamadaki kayıtları kontrol edin.
 
 Fotoğraf/dosya erişim onayları ve Play Protect mesajları için [güvenlik notları](SECURITY.md).
 

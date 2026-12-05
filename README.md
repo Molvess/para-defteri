@@ -4,20 +4,15 @@ Herkesin faydalanabilmesi için geliştirilen, MIT lisanslı açık kaynak borç
 
 ## Bulut deneme dalı
 
-Bu dal geliştirme aşamasındadır. Doğrudan indirilebilen iki Android APK'sı:
+Bu dal geliştirme aşamasındadır. Tek Android paketi: [Para Defteri APK](apk/para-defteri.apk), uygulama kimliği `com.molvess.para_defteri_flutter.cloudrestore`. Önceden kurulan **Geri Yükleme Test** uygulamasının üzerine güncellenir ve onun yerel kayıtlarını korur. Telefonda görünen adı artık **Para Defteri**'dir.
 
-| APK | Paket kimliği | Kullanım |
-| --- | --- | --- |
-| [Para Defteri Bulut Test](apk/para-defteri-bulut-test.apk) | `com.molvess.para_defteri_flutter.cloudtest` | İlk bağımsız test kurulumu |
-| [Para Defteri Geri Yükleme Test](apk/para-defteri-geri-yukleme-test.apk) | `com.molvess.para_defteri_flutter.cloudrestore` | Boş kurulumdan geri yükleme ve ikinci kurulum testi |
-
-İki APK da aynı uygulama kodunu ve JSON içe aktarma çakışması düzeltmesini içerir. Ayrı yerel veritabanları kullanırlar. Mevcut `com.molvess.para_defteri_flutter` kurulumunun imzası bu derlemelerden farklıdır; onu kaldırmayın veya üzerine bu APK'ları yüklemeye çalışmayın. Mevcut kayıtları taşımadan önce uygulama içinden JSON yedeği alın. JSON içe aktarma mevcut kayıtlarla birleştirme yapar; hesap bağlama ve bulut eşitlemesini ayrıca başlatmanız gerekir.
+Eski **Bulut Test** ve özgün `com.molvess.para_defteri_flutter` kurulumları ayrı veri alanlarına sahiptir. Bu APK onların üzerine kurulamaz. Onlardaki kayıtlar gerekiyorsa uygulama içinden JSON yedeği alın; kayıtları denetlemeden eski uygulamaları kaldırmayın.
 
 Canlı testlerde e-posta kaydı, iki kurulum arası eşitleme, çevrimdışı kuyruk ve geçmişten geri alma çalıştı. Fotoğraf, IBAN ve hatırlatıcıların tümüyle yeni kurulumda geri gelmesi, eşzamanlı düzenleme ve uygulama kapalıyken eşitleme hâlâ inceleniyor. Ayrıntılı durum [bulut yol haritasında](docs/ONLINE_ROADMAP.md). Hata bildirimi açarken gerçek JSON yedeği, fotoğraf, IBAN veya borç bilgisi paylaşmayın.
 
 Issue #2 için hesap ekranındaki eşitleme göstergesi, okunur tarih, kişi silme, şifre görünürlüğü ve doğrudan IBAN seçimi eklendi. Yerel değişiklikler açık uygulamada otomatik eşitlenir; ağ yoksa kuyruğa alınır. Kişi fotoğrafı yerel JSON kaydında ve hesap bağlıyken buluta gönderilen kişi verisinde tutulur. Kişi silme, bağlı borçlar varken engellenir; önce ilgili borçlar kaldırılmalıdır. Bu derlemeler deneme sürümüdür; gerçek verilerin farklı cihazda fotoğraf ve hatırlatıcılarla geri gelişini ayrıca doğrulayın.
 
-Hesaptan çıkış yerel defteri silmez; hesap bağlı kayıtların buluta gönderimi yeniden giriş yapılana kadar durur. Araçlar menüsünde JSON/CSV aktarımı tek başlık altındadır; Keep aktarımı kaldırıldı. Toplu silme iki onay ister ve bağlı hesaptaki silme işlemlerini eşitleme kuyruğuna yazar. Uygulamayı kaldırmadan önce JSON yedeği alın.
+Hesaptan çıkış yerel defteri silmez; hesap bağlı kayıtların buluta gönderimi yeniden giriş yapılana kadar durur. Ana ekranda aşağı çekmek eşitlemeyi başlatır. Araçlar menüsünde JSON/CSV aktarımı tek başlık altındadır; Keep aktarımı kaldırıldı. Toplu silme iki onay ister ve bağlı hesaptaki silme işlemlerini eşitleme kuyruğuna yazar. Uygulamayı kaldırmadan önce JSON yedeği alın.
 
 ## Sürümler
 
