@@ -793,7 +793,33 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
         ..sort((a, b) => a.key.compareTo(b.key));
       return Stack(
         children: [
+          Positioned.fill(
+            child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: syncProgress == null ? 0 : 1,
+                duration: const Duration(milliseconds: 280),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 480),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment(0, -1 + (syncProgress ?? 0) * 0.3),
+                      end: Alignment(0, 1 + (syncProgress ?? 0) * 0.3),
+                      colors: [
+                        const Color(0xff0a7a99).withValues(alpha: 0.025),
+                        const Color(0xff12b8b1).withValues(alpha: 0.055),
+                        const Color(0xff39d9d1).withValues(alpha: 0.075),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           Scaffold(
+            backgroundColor: Colors.transparent,
             appBar: AppBar(
               title: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -846,7 +872,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                           ),
                         ),
                         Text(
-                          'v1.1.6',
+                          'v1.1.7',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
@@ -907,9 +933,11 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                         ),
                       Expanded(
                         child: RefreshIndicator(
-                          color: Colors.transparent,
-                          backgroundColor: Colors.transparent,
-                          strokeWidth: 0,
+                          color: const Color(0xff159eaa),
+                          backgroundColor: Theme.of(context)
+                              .colorScheme
+                              .surface,
+                          strokeWidth: 2,
                           onRefresh: refreshLedger,
                           child: CustomScrollView(
                             key: const PageStorageKey('ledger-scroll'),
@@ -1183,62 +1211,6 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
               label: const Text('Borç ekle'),
             ),
           ),
-          if (syncProgress != null)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: LayoutBuilder(
-                  builder: (context, bounds) => Align(
-                    alignment: Alignment.topCenter,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 480),
-                      curve: Curves.easeInOutCubic,
-                      width: bounds.maxWidth,
-                      height: bounds.maxHeight * syncProgress!,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            const Color(0xff0a7a99).withValues(alpha: 0.10),
-                            const Color(0xff12b8b1).withValues(alpha: 0.23),
-                            const Color(0xff39d9d1).withValues(alpha: 0.42),
-                          ],
-                        ),
-                        borderRadius: const BorderRadius.vertical(
-                          bottom: Radius.elliptical(80, 24),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xff18b7bc)
-                                .withValues(alpha: 0.22),
-                            blurRadius: 22,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: SafeArea(
-                        child: Align(
-                          alignment: Alignment.topCenter,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Semantics(
-                              label:
-                                  'Eşitleme yüzde ${(syncProgress! * 100).round()}',
-                              child: Chip(
-                                avatar: const Icon(Icons.waves, size: 18),
-                                label: Text(
-                                  'Eşitleniyor ${(syncProgress! * 100).round()}%',
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
         ],
       );
     },

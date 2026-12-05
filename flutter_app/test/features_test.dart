@@ -189,7 +189,7 @@ void main() {
     await tester.pumpWidget(LedgerApp(store: store));
     await tester.pumpAndSettle();
     expect(find.text('Flutter · Yerel kayıt'), findsNothing);
-    expect(find.text('v1.1.6'), findsOneWidget);
+    expect(find.text('v1.1.7'), findsOneWidget);
     await tester.runAsync(() => store.toggleTheme());
     await tester.pumpAndSettle();
     expect(
