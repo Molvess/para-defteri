@@ -279,6 +279,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   int logoTaps = 0;
   DateTime? lastLogoTap;
   bool busy = false, summaries = true;
+  double? syncProgress;
   LedgerStore get store => widget.store;
   @override
   void initState() {
@@ -323,15 +324,28 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   }
 
   Future<void> refreshLedger() async {
+    if (syncProgress != null) return;
+    setState(() => syncProgress = 0.03);
     try {
       if (widget.cloudAvailable &&
           store.ownerId == Supabase.instance.client.auth.currentUser?.id) {
-        await CloudSync(store, Supabase.instance.client).run();
+        await CloudSync(store, Supabase.instance.client).run(
+          onProgress: (value) {
+            if (mounted) setState(() => syncProgress = value);
+          },
+        );
       } else {
         await store.reload();
+        if (mounted) setState(() => syncProgress = 1);
       }
     } catch (error) {
       if (mounted) notice(context, 'Eşitleme tamamlanamadı: $error');
+    } finally {
+      if (mounted) {
+        setState(() => syncProgress = 1);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (mounted) setState(() => syncProgress = null);
+      }
     }
   }
 
@@ -429,7 +443,13 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       'text': content,
     });
     if (mounted && saved == true) {
-      notice(context, 'Dosya kaydedildi. Tam IBAN içerir; güvenli saklayın.');
+      await store.logActivity(
+        json ? 'export_json' : 'export_csv',
+        store.debts.length + store.people.length,
+      );
+      if (mounted) {
+        notice(context, 'Dosya kaydedildi. Tam IBAN içerir; güvenli saklayın.');
+      }
     }
   });
   Future<void> importFile() => action(() async {
@@ -472,6 +492,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     );
     if (yes == true) {
       final count = await store.importBatch(batch);
+      await store.logActivity('import', count + batch.people.length);
       if (mounted) {
         notice(
           context,
@@ -528,12 +549,19 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   }
 
   Future<void> clearAll() async {
+    final cloudLinked =
+        widget.cloudAvailable &&
+        store.ownerId == Supabase.instance.client.auth.currentUser?.id;
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Tüm kayıtlar silinsin mi?'),
-        content: const Text(
-          'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar silinir. Hesap bağlıysa silme işlemleri buluta da eşitlenir.',
+        content: Text(
+          cloudLinked
+              ? 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar bu cihazdan ve bağlı bulut hesabından silinir.'
+              : store.ownerId == null
+              ? 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar bu cihazdan silinir. Bu defter bir bulut hesabına bağlı değil.'
+              : 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar yalnızca bu cihazdan silinir. Bulut yedeğiniz korunur.',
         ),
         actions: [
           TextButton(
@@ -568,7 +596,10 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       ),
     );
     if (confirmed == true && mounted) {
-      await action(store.clearLedger, 'Defter temizlendi.');
+      await action(
+        cloudLinked ? store.clearLedger : store.clearLocalLedger,
+        'Defter temizlendi.',
+      );
     }
   }
 
@@ -760,379 +791,455 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       }
       final totals = groups.values.toList()
         ..sort((a, b) => a.key.compareTo(b.key));
-      return Scaffold(
-        appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GestureDetector(
-                onTap: tapLogo,
-                child: TweenAnimationBuilder<double>(
-                  key: ValueKey('logo-$logoTaps'),
-                  tween: Tween(begin: 1, end: 0),
-                  duration: const Duration(milliseconds: 330),
-                  curve: Curves.easeOutBack,
-                  builder: (context, drop, child) => Transform.translate(
-                    offset: Offset(0, drop * 9),
-                    child: child,
-                  ),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    margin: const EdgeInsets.only(right: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xff0d9488),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Center(
-                      child: Text(
-                        '₺',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+      return Stack(
+        children: [
+          Scaffold(
+            appBar: AppBar(
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GestureDetector(
+                    onTap: tapLogo,
+                    child: TweenAnimationBuilder<double>(
+                      key: ValueKey('logo-$logoTaps'),
+                      tween: Tween(begin: 1, end: 0),
+                      duration: const Duration(milliseconds: 330),
+                      curve: Curves.easeOutBack,
+                      builder: (context, drop, child) => Transform.translate(
+                        offset: Offset(0, drop * 9),
+                        child: child,
+                      ),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xff0d9488),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Center(
+                          child: Text(
+                            '₺',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Para Defteri',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 18,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    Text(
-                      'v1.1.5',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: Theme.of(context).colorScheme.onSurface
-                            .withValues(alpha: 0.55),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: widget.store.isDark
-                  ? 'Açık temaya geç'
-                  : 'Koyu temaya geç',
-              onPressed: busy ? null : () => action(widget.store.toggleTheme),
-              icon: Icon(
-                widget.store.isDark
-                    ? Icons.light_mode_outlined
-                    : Icons.dark_mode_outlined,
-              ),
-            ),
-            IconButton(
-              tooltip: 'Kişiler ve IBAN',
-              onPressed: busy ? null : () => people(),
-              icon: const Icon(Icons.people_outline),
-            ),
-            IconButton(
-              tooltip: 'Yedekleme ve aktarım',
-              onPressed: busy ? null : showTools,
-              icon: const Icon(Icons.more_vert),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: Column(
-                children: [
-                  if (busy) const LinearProgressIndicator(minHeight: 2),
-                  if (store.reminderError != null)
-                    MaterialBanner(
-                      content: Text(store.reminderError!),
-                      actions: [
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => action(store.syncReminders),
-                          child: const Text('Tekrar dene'),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Para Defteri',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        Text(
+                          'v1.1.6',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: Theme.of(context).colorScheme.onSurface
+                                .withValues(alpha: 0.55),
+                          ),
                         ),
                       ],
-                    ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      onRefresh: refreshLedger,
-                      child: CustomScrollView(
-                        key: const PageStorageKey('ledger-scroll'),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        slivers: [
-                          SliverPadding(
-                            padding: const EdgeInsets.all(16),
-                            sliver: SliverToBoxAdapter(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Card(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Text(
-                                            'GÖRÜNEN KAYITLARIN ÖZETİ',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              letterSpacing: 1.2,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Wrap(
-                                            spacing: 24,
-                                            runSpacing: 12,
-                                            children: [
-                                              Metric(
-                                                'Bekleyen alacak',
-                                                pendingA,
-                                                green,
-                                              ),
-                                              Metric(
-                                                'Bekleyen verecek',
-                                                pendingV,
-                                                red,
-                                              ),
-                                              Metric(
-                                                'Ödenen alacak',
-                                                paidA,
-                                                green,
-                                              ),
-                                              Metric(
-                                                'Ödenen verecek',
-                                                paidV,
-                                                red,
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Text(
-                                            'Toplamlar seçili yön ve ödeme filtresine aittir.',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurface
-                                                  .withValues(alpha: 0.6),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  FilterBar(
-                                    labels: const [
-                                      'Tümü',
-                                      'Alacaklar',
-                                      'Verecekler',
-                                    ],
-                                    value: direction,
-                                    change: (v) => setState(() {
-                                      direction = v;
-                                    }),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  FilterBar(
-                                    labels: const [
-                                      'Tüm durumlar',
-                                      'Ödenecek',
-                                      'Ödendi',
-                                    ],
-                                    value: payment,
-                                    change: (v) => setState(() {
-                                      payment = v;
-                                    }),
-                                  ),
-                                  if (totals.isNotEmpty)
-                                    TextButton.icon(
-                                      onPressed: () => setState(() {
-                                        summaries = !summaries;
-                                      }),
-                                      icon: Icon(
-                                        summaries
-                                            ? Icons.expand_less
-                                            : Icons.expand_more,
-                                      ),
-                                      label: Text(
-                                        'Kişilerde bekleyenler (${totals.length})',
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (summaries)
-                            SliverList.builder(
-                              itemCount: totals.length,
-                              itemBuilder: (context, i) {
-                                final t = totals[i];
-                                return Padding(
-                                  key: ValueKey('person-${t.key}'),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    0,
-                                    16,
-                                    8,
-                                  ),
-                                  child: Card(
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(12),
-                                      onTap: () => people(t.key),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.center,
-                                          children: [
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    t.name,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 8),
-                                                  Wrap(
-                                                    spacing: 24,
-                                                    runSpacing: 8,
-                                                    children: [
-                                                      Metric(
-                                                        'Bekleyen alacak',
-                                                        t.income,
-                                                        green,
-                                                      ),
-                                                      Metric(
-                                                        'Bekleyen verecek',
-                                                        t.expense,
-                                                        red,
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            PersonAvatar(
-                                              person: store.people[t.key],
-                                              name: t.name,
-                                              size: 64,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                '${visible.length} borç · En son eklenen en üstte',
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.onSurface
-                                      .withValues(alpha: 0.6),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (visible.isEmpty)
-                            const SliverToBoxAdapter(
-                              child: Padding(
-                                padding: EdgeInsets.all(32),
-                                child: Column(
-                                  children: [
-                                    Icon(Icons.receipt_long_outlined, size: 48),
-                                    SizedBox(height: 16),
-                                    Text('Bu görünümde borç kaydı yok.'),
-                                    Text(
-                                      'Yeni borç ekleyin veya filtreleri değiştirin.',
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          SliverList.builder(
-                            itemCount: visible.length,
-                            itemBuilder: (context, i) {
-                              final d = visible[i],
-                                  p = store.people[visible[i].key];
-                              return Padding(
-                                key: ValueKey(d.id),
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  10,
-                                ),
-                                child: DebtCard(
-                                  debt: d,
-                                  person: p,
-                                  busy: busy,
-                                  edit: () => edit(d),
-                                  remove: () => remove(d),
-                                  toggle: () => action(
-                                    () => store.saveDebt(
-                                      d.toggle(),
-                                      editing: true,
-                                    ),
-                                    'Ödeme durumu güncellendi.',
-                                  ),
-                                  manage: () => people(d.key),
-                                  copy: () => copyAccounts(p),
-                                  remind: () => showDialog<void>(
-                                    context: context,
-                                    builder: (_) =>
-                                        ReminderEditor(debt: d, store: store),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SliverToBoxAdapter(
-                            child: SizedBox(height: 100),
-                          ),
-                        ],
-                      ),
                     ),
                   ),
                 ],
               ),
+              actions: [
+                IconButton(
+                  tooltip: widget.store.isDark
+                      ? 'Açık temaya geç'
+                      : 'Koyu temaya geç',
+                  onPressed: busy
+                      ? null
+                      : () => action(widget.store.toggleTheme),
+                  icon: Icon(
+                    widget.store.isDark
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Kişiler ve IBAN',
+                  onPressed: busy ? null : () => people(),
+                  icon: const Icon(Icons.people_outline),
+                ),
+                IconButton(
+                  tooltip: 'Yedekleme ve aktarım',
+                  onPressed: busy ? null : showTools,
+                  icon: const Icon(Icons.more_vert),
+                ),
+              ],
+            ),
+            body: SafeArea(
+              top: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 900),
+                  child: Column(
+                    children: [
+                      if (busy) const LinearProgressIndicator(minHeight: 2),
+                      if (store.reminderError != null)
+                        MaterialBanner(
+                          content: Text(store.reminderError!),
+                          actions: [
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => action(store.syncReminders),
+                              child: const Text('Tekrar dene'),
+                            ),
+                          ],
+                        ),
+                      Expanded(
+                        child: RefreshIndicator(
+                          color: Colors.transparent,
+                          backgroundColor: Colors.transparent,
+                          strokeWidth: 0,
+                          onRefresh: refreshLedger,
+                          child: CustomScrollView(
+                            key: const PageStorageKey('ledger-scroll'),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            slivers: [
+                              SliverPadding(
+                                padding: const EdgeInsets.all(16),
+                                sliver: SliverToBoxAdapter(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Card(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(16),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Text(
+                                                'GÖRÜNEN KAYITLARIN ÖZETİ',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  letterSpacing: 1.2,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 12),
+                                              Wrap(
+                                                spacing: 24,
+                                                runSpacing: 12,
+                                                children: [
+                                                  Metric(
+                                                    'Bekleyen alacak',
+                                                    pendingA,
+                                                    green,
+                                                  ),
+                                                  Metric(
+                                                    'Bekleyen verecek',
+                                                    pendingV,
+                                                    red,
+                                                  ),
+                                                  Metric(
+                                                    'Ödenen alacak',
+                                                    paidA,
+                                                    green,
+                                                  ),
+                                                  Metric(
+                                                    'Ödenen verecek',
+                                                    paidV,
+                                                    red,
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 12),
+                                              Text(
+                                                'Toplamlar seçili yön ve ödeme filtresine aittir.',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSurface
+                                                      .withValues(alpha: 0.6),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      FilterBar(
+                                        labels: const [
+                                          'Tümü',
+                                          'Alacaklar',
+                                          'Verecekler',
+                                        ],
+                                        value: direction,
+                                        change: (v) => setState(() {
+                                          direction = v;
+                                        }),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      FilterBar(
+                                        labels: const [
+                                          'Tüm durumlar',
+                                          'Ödenecek',
+                                          'Ödendi',
+                                        ],
+                                        value: payment,
+                                        change: (v) => setState(() {
+                                          payment = v;
+                                        }),
+                                      ),
+                                      if (totals.isNotEmpty)
+                                        TextButton.icon(
+                                          onPressed: () => setState(() {
+                                            summaries = !summaries;
+                                          }),
+                                          icon: Icon(
+                                            summaries
+                                                ? Icons.expand_less
+                                                : Icons.expand_more,
+                                          ),
+                                          label: Text(
+                                            'Kişilerde bekleyenler (${totals.length})',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (summaries)
+                                SliverList.builder(
+                                  itemCount: totals.length,
+                                  itemBuilder: (context, i) {
+                                    final t = totals[i];
+                                    return Padding(
+                                      key: ValueKey('person-${t.key}'),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        8,
+                                      ),
+                                      child: Card(
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          onTap: () => people(t.key),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(14),
+                                            child: Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.center,
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        t.name,
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                      Wrap(
+                                                        spacing: 24,
+                                                        runSpacing: 8,
+                                                        children: [
+                                                          Metric(
+                                                            'Bekleyen alacak',
+                                                            t.income,
+                                                            green,
+                                                          ),
+                                                          Metric(
+                                                            'Bekleyen verecek',
+                                                            t.expense,
+                                                            red,
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                PersonAvatar(
+                                                  person: store.people[t.key],
+                                                  name: t.name,
+                                                  size: 64,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Text(
+                                    '${visible.length} borç · En son eklenen en üstte',
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurface
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (visible.isEmpty)
+                                const SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(32),
+                                    child: Column(
+                                      children: [
+                                        Icon(
+                                          Icons.receipt_long_outlined,
+                                          size: 48,
+                                        ),
+                                        SizedBox(height: 16),
+                                        Text('Bu görünümde borç kaydı yok.'),
+                                        Text(
+                                          'Yeni borç ekleyin veya filtreleri değiştirin.',
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              SliverList.builder(
+                                itemCount: visible.length,
+                                itemBuilder: (context, i) {
+                                  final d = visible[i],
+                                      p = store.people[visible[i].key];
+                                  return Padding(
+                                    key: ValueKey(d.id),
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      0,
+                                      16,
+                                      10,
+                                    ),
+                                    child: DebtCard(
+                                      debt: d,
+                                      person: p,
+                                      busy: busy,
+                                      edit: () => edit(d),
+                                      remove: () => remove(d),
+                                      toggle: () => action(
+                                        () => store.saveDebt(
+                                          d.toggle(),
+                                          editing: true,
+                                        ),
+                                        'Ödeme durumu güncellendi.',
+                                      ),
+                                      manage: () => people(d.key),
+                                      copy: () => copyAccounts(p),
+                                      remind: () => showDialog<void>(
+                                        context: context,
+                                        builder: (_) => ReminderEditor(
+                                          debt: d,
+                                          store: store,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SliverToBoxAdapter(
+                                child: SizedBox(height: 100),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            floatingActionButton: FloatingActionButton.extended(
+              onPressed: busy ? null : () => edit(),
+              icon: const Icon(Icons.add),
+              label: const Text('Borç ekle'),
             ),
           ),
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: busy ? null : () => edit(),
-          icon: const Icon(Icons.add),
-          label: const Text('Borç ekle'),
-        ),
+          if (syncProgress != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: LayoutBuilder(
+                  builder: (context, bounds) => Align(
+                    alignment: Alignment.topCenter,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 480),
+                      curve: Curves.easeInOutCubic,
+                      width: bounds.maxWidth,
+                      height: bounds.maxHeight * syncProgress!,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            const Color(0xff0a7a99).withValues(alpha: 0.10),
+                            const Color(0xff12b8b1).withValues(alpha: 0.23),
+                            const Color(0xff39d9d1).withValues(alpha: 0.42),
+                          ],
+                        ),
+                        borderRadius: const BorderRadius.vertical(
+                          bottom: Radius.elliptical(80, 24),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xff18b7bc)
+                                .withValues(alpha: 0.22),
+                            blurRadius: 22,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: SafeArea(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Semantics(
+                              label:
+                                  'Eşitleme yüzde ${(syncProgress! * 100).round()}',
+                              child: Chip(
+                                avatar: const Icon(Icons.waves, size: 18),
+                                label: Text(
+                                  'Eşitleniyor ${(syncProgress! * 100).round()}%',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       );
     },
   );

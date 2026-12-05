@@ -94,6 +94,11 @@ void main() {
         '42',
       );
       expect(requests, contains('/rest/v1/rpc/get_ledger_snapshot'));
+      await store.clearLocalLedger();
+      expect(store.debts, isEmpty);
+      await CloudSync(store, client).pull();
+      expect(store.debts.single.toJson(), debt.toJson());
+      expect(await store.db.query('sync_outbox'), isEmpty);
     },
   );
 

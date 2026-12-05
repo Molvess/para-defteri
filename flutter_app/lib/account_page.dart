@@ -143,6 +143,40 @@ class _AccountPageState extends State<AccountPage> {
     if (mounted) setState(() => message = 'Defter eşitlendi.');
   }
 
+  Future<void> recoverCloudHistory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Silinen bulut kayıtları kurtarılsın mı?'),
+        content: const Text(
+          'Bulut geçmişinde son durumu silinmiş olan kayıtların önceki sürümleri geri getirilecek. Bilerek sildiğiniz kayıtlar da geri gelebilir.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Kurtar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final count = await CloudSync(
+      widget.store,
+      client,
+    ).recoverDeletedFromHistory();
+    if (mounted) {
+      setState(
+        () => message = count == 0
+            ? 'Kurtarılabilecek bulut kaydı bulunamadı.'
+            : '$count kayıt bulut geçmişinden kurtarıldı.',
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = client.auth.currentUser;
@@ -243,10 +277,31 @@ class _AccountPageState extends State<AccountPage> {
               onPressed: busy
                   ? null
                   : () => action(() async {
+                      await widget.store.prepareEmptyCloudRestore();
                       await client.auth.signInWithPassword(
                         email: email.text.trim(),
                         password: password.text,
                       );
+                      final signedIn = client.auth.currentUser!;
+                      final existingOwner = await SyncJournal.owner(
+                        widget.store.db,
+                      );
+                      if (existingOwner == null &&
+                          widget.store.debts.isEmpty &&
+                          widget.store.people.isEmpty) {
+                        await SyncJournal.bindOwner(
+                          widget.store.db,
+                          signedIn.id,
+                        );
+                        await widget.store.reload();
+                      }
+                      if (await SyncJournal.owner(widget.store.db) ==
+                          signedIn.id) {
+                        await CloudSync(widget.store, client).run();
+                        if (mounted) {
+                          setState(() => message = 'Bulut defteri yüklendi.');
+                        }
+                      }
                       if (mounted) setState(() {});
                     }),
               child: const Text('Giriş yap'),
@@ -304,12 +359,17 @@ class _AccountPageState extends State<AccountPage> {
                     ? null
                     : () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => RecoveryPage(
-                            sync: CloudSync(widget.store, client),
-                          ),
+                          builder: (_) => RecoveryPage(store: widget.store),
                         ),
                       ),
-                child: const Text('Değişiklik geçmişi'),
+                child: const Text('Aktarım geçmişi'),
+              ),
+            if (owner == user.id &&
+                widget.store.debts.isEmpty &&
+                widget.store.people.isEmpty)
+              TextButton(
+                onPressed: busy ? null : () => action(recoverCloudHistory),
+                child: const Text('Silinen bulut kayıtlarını kurtar'),
               ),
             OutlinedButton(
               onPressed: busy

@@ -26,7 +26,7 @@ class LedgerStore extends ChangeNotifier {
     final db = await f.openDatabase(
       location,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onCreate: (db, version) async {
           await db.execute(
             'CREATE TABLE debts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)',
@@ -38,6 +38,9 @@ class LedgerStore extends ChangeNotifier {
             'CREATE TABLE settings (id TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)',
           );
           await SyncJournal.install(db);
+          await db.execute(
+            'CREATE TABLE activity (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, count INTEGER NOT NULL, created_at TEXT NOT NULL)',
+          );
         },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
@@ -47,6 +50,11 @@ class LedgerStore extends ChangeNotifier {
           }
           if (oldVersion < 3) {
             await SyncJournal.install(db);
+          }
+          if (oldVersion < 4) {
+            await db.execute(
+              'CREATE TABLE activity (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, count INTEGER NOT NULL, created_at TEXT NOT NULL)',
+            );
           }
         },
       ),
@@ -158,8 +166,66 @@ class LedgerStore extends ChangeNotifier {
       await tx.delete('debts');
       await tx.delete('people');
       await tx.delete('settings', where: 'id = ?', whereArgs: ['theme']);
+      await tx.delete('activity');
     });
     await reload();
+  }
+
+  /// Signed-out clearing affects this device only. Keep the account binding so
+  /// the next sign-in can restore the current cloud snapshot.
+  Future<void> clearLocalLedger() async {
+    await db.transaction((tx) async {
+      await tx.update(
+        'sync_state',
+        {'value': '1'},
+        where: 'id = ?',
+        whereArgs: ['applying_remote'],
+      );
+      try {
+        await tx.delete('debts');
+        await tx.delete('people');
+        await tx.delete('settings', where: 'id = ?', whereArgs: ['theme']);
+        await tx.delete('activity');
+        await tx.delete('sync_outbox');
+        await tx.delete('sync_records');
+        await tx.delete(
+          'sync_state',
+          where: 'id IN (?, ?, ?)',
+          whereArgs: ['cursor', 'last_sync', 'last_error'],
+        );
+      } finally {
+        await tx.update(
+          'sync_state',
+          {'value': '0'},
+          where: 'id = ?',
+          whereArgs: ['applying_remote'],
+        );
+      }
+    });
+    await reload();
+  }
+
+  /// Repairs the previous signed-out clear behavior, which left queued cloud
+  /// deletions even though the user only meant to empty this device.
+  Future<void> prepareEmptyCloudRestore() async {
+    if (debts.isNotEmpty || people.isNotEmpty) return;
+    await db.transaction((tx) async {
+      await tx.delete('sync_outbox');
+      await tx.delete('sync_records');
+      await tx.delete(
+        'sync_state',
+        where: 'id IN (?, ?, ?)',
+        whereArgs: ['cursor', 'last_sync', 'last_error'],
+      );
+    });
+  }
+
+  Future<void> logActivity(String kind, int count) async {
+    await db.insert('activity', {
+      'kind': kind,
+      'count': count,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
   }
 
   Future<int> importBatch(ImportBatch batch) async {

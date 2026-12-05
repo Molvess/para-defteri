@@ -8,6 +8,7 @@ import 'store.dart';
 import 'sync_journal.dart';
 
 class CloudSync {
+  static final Map<Database, Future<void>> _activeRuns = {};
   final LedgerStore store;
   final SupabaseClient client;
   CloudSync(this.store, this.client);
@@ -26,6 +27,56 @@ class CloudSync {
         .order('id', ascending: false)
         .limit(100);
     return rows.map((r) => Map<String, dynamic>.from(r)).toList();
+  }
+
+  /// Recovers records whose latest cloud event is a deletion. This is only
+  /// invoked by an explicit user action, since some deletions are intentional.
+  Future<int> recoverDeletedFromHistory() async {
+    if (client.auth.currentUser?.id != await SyncJournal.owner(store.db)) {
+      throw StateError('Bu defterin hesabıyla giriş yapın.');
+    }
+    final rows = await client
+        .from('ledger_history')
+        .select('id,remote_id,kind,payload,deleted,revision')
+        .order('id', ascending: false)
+        .limit(1000);
+    final latest = <String, Map<String, dynamic>>{};
+    final previousPayload = <String, Map<String, dynamic>>{};
+    for (final raw in rows) {
+      final row = Map<String, dynamic>.from(raw);
+      final id = row['remote_id'] as String;
+      latest.putIfAbsent(id, () => row);
+      if (row['deleted'] == false && row['payload'] is Map) {
+        previousPayload.putIfAbsent(
+          id,
+          () => Map<String, dynamic>.from(row['payload'] as Map),
+        );
+      }
+    }
+    var recovered = 0;
+    for (final entry in latest.entries) {
+      final row = entry.value;
+      final payload = previousPayload[entry.key];
+      if (row['deleted'] != true || payload == null) continue;
+      await client.rpc(
+        'apply_ledger_change',
+        params: {
+          'p_operation_id':
+              'recover-${entry.key}-${DateTime.now().microsecondsSinceEpoch}',
+          'p_remote_id': entry.key,
+          'p_kind': row['kind'],
+          'p_payload': payload,
+          'p_deleted': false,
+          'p_base_revision': row['revision'],
+        },
+      );
+      recovered++;
+    }
+    if (recovered > 0) {
+      await pull();
+      await store.logActivity('recovered', recovered);
+    }
+    return recovered;
   }
 
   Future<void> restore(Map<String, dynamic> historyRow) async {
@@ -76,7 +127,15 @@ class CloudSync {
     await pull();
   }
 
-  Future<void> run() async {
+  Future<void> run({void Function(double)? onProgress}) {
+    final active = _activeRuns[store.db];
+    if (active != null) return active;
+    final running = _run(onProgress: onProgress);
+    _activeRuns[store.db] = running;
+    return running.whenComplete(() => _activeRuns.remove(store.db));
+  }
+
+  Future<void> _run({void Function(double)? onProgress}) async {
     final user = client.auth.currentUser;
     if (user == null) throw StateError('Önce giriş yapın.');
     if (await SyncJournal.owner(store.db) != user.id) {
@@ -84,8 +143,11 @@ class CloudSync {
     }
     // Pull first; a concurrent edit never silently overwrites a pending local
     // edit. The cursor advances only together with the applied rows.
-    await pull();
+    onProgress?.call(0.08);
+    var downloaded = await pull();
+    onProgress?.call(0.48);
     final rows = await store.db.query('sync_outbox', orderBy: 'kind, local_id');
+    var sent = 0;
     for (final row in rows) {
       if (client.auth.currentUser?.id != user.id) {
         throw StateError('Eşitleme sırasında hesap değişti.');
@@ -130,8 +192,11 @@ class CloudSync {
           whereArgs: [kind, localId, row['operation_id']],
         );
       });
+      sent++;
+      onProgress?.call(0.48 + 0.42 * sent / rows.length);
     }
-    await pull();
+    downloaded += await pull();
+    onProgress?.call(0.96);
     await store.db.insert('sync_state', {
       'id': 'last_sync',
       'value': DateTime.now().toUtc().toIso8601String(),
@@ -141,9 +206,12 @@ class CloudSync {
       where: 'id = ?',
       whereArgs: ['last_error'],
     );
+    if (sent > 0) await store.logActivity('uploaded', sent);
+    if (downloaded > 0) await store.logActivity('downloaded', downloaded);
+    onProgress?.call(1);
   }
 
-  Future<void> pull() async {
+  Future<int> pull() async {
     final cursorRows = await store.db.query(
       'sync_state',
       where: 'id = ?',
@@ -157,12 +225,15 @@ class CloudSync {
     );
     final snapshotCursor = (snapshot['cursor'] as num).toInt();
     var changed = false;
+    var downloaded = 0;
     await store.db.transaction((tx) async {
       for (final raw in snapshot['items'] as List) {
-        changed |= await _applyRemote(
+        final applied = await _applyRemote(
           tx,
           Map<String, dynamic>.from(raw as Map),
         );
+        changed |= applied;
+        if (applied) downloaded++;
       }
       if (snapshotCursor > cursor) cursor = snapshotCursor;
       await tx.insert('sync_state', {
@@ -182,7 +253,12 @@ class CloudSync {
       changed = false;
       await store.db.transaction((tx) async {
         for (final event in events) {
-          changed |= await _applyRemote(tx, Map<String, dynamic>.from(event));
+          final applied = await _applyRemote(
+            tx,
+            Map<String, dynamic>.from(event),
+          );
+          changed |= applied;
+          if (applied) downloaded++;
           cursor = event['id'] as int;
         }
         await tx.insert('sync_state', {
@@ -193,6 +269,7 @@ class CloudSync {
       if (changed) await store.reload();
       if (events.length < 100) break;
     }
+    return downloaded;
   }
 
   Future<bool> _applyRemote(Transaction tx, Map<String, dynamic> event) async {

@@ -125,4 +125,31 @@ void main() {
       expect(pending.every((row) => row['deleted'] == 1), isTrue);
     },
   );
+
+  test(
+    'signed-out local clear preserves the cloud backup for next login',
+    () async {
+      final store = await LedgerStore.open(
+        path: inMemoryDatabasePath,
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(store.db.close);
+      await SyncJournal.bindOwner(store.db, 'account-a');
+      await store.saveDebt(debt);
+      await store.clearLocalLedger();
+      expect(store.debts, isEmpty);
+      expect(store.people, isEmpty);
+      expect(await SyncJournal.owner(store.db), 'account-a');
+      expect(await store.db.query('sync_outbox'), isEmpty);
+      expect(await store.db.query('sync_records'), isEmpty);
+      expect(
+        await store.db.query(
+          'sync_state',
+          where: 'id = ?',
+          whereArgs: ['cursor'],
+        ),
+        isEmpty,
+      );
+    },
+  );
 }
