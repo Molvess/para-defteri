@@ -17,9 +17,11 @@ Canlı testlerde e-posta kaydı, iki kurulum arası eşitleme, çevrimdışı ku
 
 Issue #2 için hesap ekranındaki eşitleme göstergesi, okunur tarih, kişi silme, şifre görünürlüğü ve doğrudan IBAN seçimi eklendi. Yerel değişiklikler açık uygulamada otomatik eşitlenir; ağ yoksa kuyruğa alınır. Kişi fotoğrafı yerel JSON kaydında ve hesap bağlıyken buluta gönderilen kişi verisinde tutulur. Kişi silme, bağlı borçlar varken engellenir; önce ilgili borçlar kaldırılmalıdır. Bu derlemeler deneme sürümüdür; gerçek verilerin farklı cihazda fotoğraf ve hatırlatıcılarla geri gelişini ayrıca doğrulayın.
 
+Hesaptan çıkış yerel defteri silmez; hesap bağlı kayıtların buluta gönderimi yeniden giriş yapılana kadar durur. Araçlar menüsünde JSON/CSV aktarımı tek başlık altındadır; Keep aktarımı kaldırıldı. Toplu silme iki onay ister ve bağlı hesaptaki silme işlemlerini eşitleme kuyruğuna yazar. Uygulamayı kaldırmadan önce JSON yedeği alın.
+
 ## Sürümler
 
-- **Flutter / Dart:** [flutter_app](flutter_app/) — kişi fotoğrafları, çoklu IBAN, borç düzenleme, filtreler, kişi toplamları, Keep metni aktarımı ve CSV/JSON yedekleme. [Kurulum ve veri taşıma notları](flutter_app/NOTES.md).
+- **Flutter / Dart:** [flutter_app](flutter_app/) — kişi fotoğrafları, çoklu IBAN, borç düzenleme, filtreler, kişi toplamları ve CSV/JSON yedekleme. [Kurulum ve veri taşıma notları](flutter_app/NOTES.md).
 - **Kotlin / Jetpack Compose:** `app/` — Room tabanlı ilk Android sürümü. Flutter sürümünden bağımsızdır; iki uygulama birlikte kurulabilir.
 
 ## Flutter APK derleme
