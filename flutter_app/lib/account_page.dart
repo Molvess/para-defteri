@@ -8,6 +8,7 @@ import 'store.dart';
 import 'sync_journal.dart';
 import 'recovery_page.dart';
 import 'display_date.dart';
+import 'auth_feedback.dart';
 
 class AccountPage extends StatefulWidget {
   final LedgerStore store;
@@ -35,6 +36,7 @@ class _AccountPageState extends State<AccountPage> {
   bool busy = false;
   bool passwordVisible = false;
   String? message;
+  bool messageIsError = false;
   String? owner;
   int pending = 0;
   String? lastSync;
@@ -59,7 +61,10 @@ class _AccountPageState extends State<AccountPage> {
       },
       onError: (Object error, StackTrace stackTrace) {
         if (mounted) {
-          setState(() => message = 'Oturum bağlantısı kurulamadı: $error');
+          setState(() {
+            message = 'Oturum bağlantısı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.';
+            messageIsError = true;
+          });
         }
       },
     );
@@ -101,14 +106,34 @@ class _AccountPageState extends State<AccountPage> {
     setState(() {
       busy = true;
       message = null;
+      messageIsError = false;
     });
     try {
       await operation();
       await refresh();
     } on AuthException catch (error) {
-      if (mounted) setState(() => message = error.message);
+      if (mounted) {
+        setState(() {
+          message = friendlyAuthError(error);
+          messageIsError = true;
+        });
+      }
+    } on FormatException catch (error) {
+      if (mounted) {
+        setState(() {
+          message = error.message;
+          messageIsError = true;
+        });
+      }
     } catch (error) {
-      if (mounted) setState(() => message = '$error');
+      if (mounted) {
+        setState(() {
+          message = error is StateError
+              ? error.message
+              : 'İşlem tamamlanamadı. Tekrar deneyin.';
+          messageIsError = true;
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -203,11 +228,34 @@ class _AccountPageState extends State<AccountPage> {
                 : 'Son başarılı eşitleme: ${displayDate(lastSync)}',
           ),
           if (user != null && lastError != null)
-            Text('Son eşitleme hatası: $lastError'),
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'Son eşitleme tamamlanamadı. Ana ekranda aşağı çekerek tekrar deneyin.',
+                ),
+              ),
+            ),
           if (message != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(message!),
+            Card(
+              color: messageIsError
+                  ? Theme.of(context).colorScheme.errorContainer
+                  : Theme.of(context).colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Icon(
+                      messageIsError
+                          ? Icons.info_outline
+                          : Icons.check_circle_outline,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(message!)),
+                  ],
+                ),
+              ),
             ),
           if (recoveringPassword && user != null) ...[
             const SizedBox(height: 20),
@@ -277,6 +325,12 @@ class _AccountPageState extends State<AccountPage> {
               onPressed: busy
                   ? null
                   : () => action(() async {
+                      final validation = validateCredentials(
+                        email.text,
+                        password.text,
+                        registering: false,
+                      );
+                      if (validation != null) throw FormatException(validation);
                       await widget.store.prepareEmptyCloudRestore();
                       await client.auth.signInWithPassword(
                         email: email.text.trim(),
@@ -310,6 +364,12 @@ class _AccountPageState extends State<AccountPage> {
               onPressed: busy
                   ? null
                   : () => action(() async {
+                      final validation = validateCredentials(
+                        email.text,
+                        password.text,
+                        registering: true,
+                      );
+                      if (validation != null) throw FormatException(validation);
                       await client.auth.signUp(
                         email: email.text.trim(),
                         password: password.text,
@@ -328,6 +388,8 @@ class _AccountPageState extends State<AccountPage> {
               onPressed: busy
                   ? null
                   : () => action(() async {
+                      final validation = validateEmail(email.text);
+                      if (validation != null) throw FormatException(validation);
                       await client.auth.resetPasswordForEmail(
                         email.text.trim(),
                         redirectTo: emailCallbackUrl,

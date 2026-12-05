@@ -15,6 +15,7 @@ import 'account_page.dart';
 import 'cloud_coordinator.dart';
 import 'cloud_sync.dart';
 import 'supabase_config.dart';
+import 'ocean_sync_background.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -274,21 +275,28 @@ class LedgerHome extends StatefulWidget {
   State<LedgerHome> createState() => _LedgerHomeState();
 }
 
-class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
+class _LedgerHomeState extends State<LedgerHome>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int direction = 0, payment = 0;
   int logoTaps = 0;
   DateTime? lastLogoTap;
   bool busy = false, summaries = true;
   double? syncProgress;
+  late final AnimationController oceanMotion;
   LedgerStore get store => widget.store;
   @override
   void initState() {
     super.initState();
+    oceanMotion = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    );
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    oceanMotion.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -326,6 +334,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   Future<void> refreshLedger() async {
     if (syncProgress != null) return;
     setState(() => syncProgress = 0.03);
+    oceanMotion.repeat();
     try {
       if (widget.cloudAvailable &&
           store.ownerId == Supabase.instance.client.auth.currentUser?.id) {
@@ -344,7 +353,10 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => syncProgress = 1);
         await Future<void>.delayed(const Duration(milliseconds: 600));
-        if (mounted) setState(() => syncProgress = null);
+        if (mounted) {
+          oceanMotion.stop();
+          setState(() => syncProgress = null);
+        }
       }
     }
   }
@@ -814,6 +826,10 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+                  child: OceanSyncBackground(
+                    progress: syncProgress ?? 0,
+                    motion: oceanMotion,
+                  ),
                 ),
               ),
             ),
@@ -872,7 +888,7 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                           ),
                         ),
                         Text(
-                          'v1.1.7',
+                          'v1.1.8',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
