@@ -105,4 +105,24 @@ void main() {
       expect(second['local_revision'], 2);
     },
   );
+
+  test(
+    'clear ledger keeps ownership and queues recoverable deletions',
+    () async {
+      final store = await LedgerStore.open(
+        path: inMemoryDatabasePath,
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(store.db.close);
+      await SyncJournal.bindOwner(store.db, 'account-a');
+      await store.saveDebt(debt);
+      await store.clearLedger();
+      expect(store.debts, isEmpty);
+      expect(store.people, isEmpty);
+      expect(await SyncJournal.owner(store.db), 'account-a');
+      final pending = await store.db.query('sync_outbox');
+      expect(pending.length, 2);
+      expect(pending.every((row) => row['deleted'] == 1), isTrue);
+    },
+  );
 }

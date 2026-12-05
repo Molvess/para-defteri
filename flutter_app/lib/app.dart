@@ -12,7 +12,6 @@ import 'access_consent.dart';
 import 'reminders.dart';
 import 'account_page.dart';
 import 'cloud_coordinator.dart';
-import 'sync_journal.dart';
 import 'supabase_config.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -222,48 +221,32 @@ class _LedgerAppState extends State<LedgerApp> {
               ? LedgerHome(store: store)
               : StreamBuilder<AuthState>(
                   stream: Supabase.instance.client.auth.onAuthStateChange,
-                  builder: (context, _) => FutureBuilder<String?>(
-                    future: SyncJournal.owner(store.db),
-                    builder: (context, ownerSnapshot) {
-                      if (ownerSnapshot.connectionState !=
-                          ConnectionState.done) {
-                        return const Scaffold(
-                          body: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      if (ownerSnapshot.hasError) {
-                        return const Scaffold(
-                          body: Center(
-                            child: Text('Hesap bağlantısı kontrol edilemedi.'),
-                          ),
-                        );
-                      }
-                      final current = Supabase.instance.client.auth.currentUser;
-                      if (ownerSnapshot.data == null ||
-                          current == null ||
-                          current.id == ownerSnapshot.data) {
-                        return LedgerHome(store: store, cloudAvailable: true);
-                      }
-                      return Scaffold(
-                        appBar: AppBar(title: const Text('Hesap uyuşmazlığı')),
-                        body: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text(
-                                'Bu cihazdaki defter farklı bir hesaba bağlı.',
-                              ),
-                              TextButton(
-                                onPressed: () =>
-                                    Supabase.instance.client.auth.signOut(),
-                                child: const Text('Çıkış yap'),
-                              ),
-                            ],
-                          ),
+                  builder: (context, _) {
+                    final current = Supabase.instance.client.auth.currentUser;
+                    if (store.ownerId == null ||
+                        current == null ||
+                        current.id == store.ownerId) {
+                      return LedgerHome(store: store, cloudAvailable: true);
+                    }
+                    return Scaffold(
+                      appBar: AppBar(title: const Text('Hesap uyuşmazlığı')),
+                      body: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'Bu cihazdaki defter farklı bir hesaba bağlı.',
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  Supabase.instance.client.auth.signOut(),
+                              child: const Text('Çıkış yap'),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
         ),
       );
@@ -291,6 +274,8 @@ class LedgerHome extends StatefulWidget {
 
 class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
   int direction = 0, payment = 0;
+  int logoTaps = 0;
+  DateTime? lastLogoTap;
   bool busy = false, summaries = true;
   LedgerStore get store => widget.store;
   @override
@@ -480,14 +465,95 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> keepImport() async {
-    final text = await showDialog<String>(
-      context: context,
-      builder: (_) => const KeepDialog(),
-    );
-    if (text != null && mounted) {
-      await action(() => reviewImport(parseKeep(text)));
+  void tapLogo() {
+    final now = DateTime.now();
+    if (lastLogoTap == null ||
+        now.difference(lastLogoTap!) > const Duration(seconds: 4)) {
+      logoTaps = 0;
     }
+    lastLogoTap = now;
+    logoTaps++;
+    if (logoTaps < 12) return;
+    logoTaps = 0;
+    showAboutDialog(
+      context: context,
+      applicationName: 'Para Defteri',
+      applicationLegalese: 'MIT Lisansı · Yazar: Molvess\nhttps://github.com/Molvess/para-defteri',
+    );
+  }
+
+  Future<void> clearAll() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Tüm kayıtlar silinsin mi?'),
+        content: const Text(
+          'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar silinir. Hesap bağlıysa silme işlemleri buluta da eşitlenir.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Devam et'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Son onay'),
+        content: const Text(
+          'Bu defterdeki bütün kayıtlar kaldırılacak. Bulut geçmişi ayrı kalır.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Tümünü sil'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await action(store.clearLedger, 'Defter temizlendi.');
+    }
+  }
+
+  Future<void> fileTools() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('JSON / CSV içe aktar'),
+              onTap: () => Navigator.pop(c, 'import'),
+            ),
+            ListTile(
+              title: const Text('JSON yedeği dışa aktar'),
+              onTap: () => Navigator.pop(c, 'json'),
+            ),
+            ListTile(
+              title: const Text('CSV dışa aktar'),
+              onTap: () => Navigator.pop(c, 'csv'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'import') await importFile();
+    if (choice == 'json') await export(true);
+    if (choice == 'csv') await export(false);
   }
 
   Future<void> showTools() async {
@@ -535,28 +601,16 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
                     'Tüm planları görüntüle ve düzenle',
                   ),
                   (
-                    'keep',
-                    Icons.note_alt_outlined,
-                    'Google Keep listesini yapıştır',
-                    'Notlarından yeni borçlar ekle',
+                    'files',
+                    Icons.swap_horiz,
+                    'İçe / dışa aktar',
+                    'JSON ve CSV seçenekleri',
                   ),
                   (
-                    'open',
-                    Icons.file_open_outlined,
-                    'CSV / JSON içe aktar',
-                    'Mevcut kayıtların korunarak birleştirilir',
-                  ),
-                  (
-                    'json',
-                    Icons.backup_outlined,
-                    'JSON yedek kaydet',
-                    'Kişiler, fotoğraflar, IBAN ve tüm borçlar',
-                  ),
-                  (
-                    'csv',
-                    Icons.table_chart_outlined,
-                    'CSV dışa aktar',
-                    'Borçlarını tablo olarak kaydet',
+                    'clear',
+                    Icons.delete_forever_outlined,
+                    'Tüm verileri sil',
+                    'Bu defterdeki kayıtları temizle',
                   ),
                 ])
                   Padding(
@@ -614,14 +668,10 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           context: context,
           builder: (_) => ReminderCenter(store: store),
         );
-      case 'keep':
-        await keepImport();
-      case 'open':
-        await importFile();
-      case 'json':
-        await export(true);
-      case 'csv':
-        await export(false);
+      case 'files':
+        await fileTools();
+      case 'clear':
+        await clearAll();
     }
   }
 
@@ -670,21 +720,24 @@ class _LedgerHomeState extends State<LedgerHome> with WidgetsBindingObserver {
           title: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                margin: const EdgeInsets.only(right: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xff0d9488),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Center(
-                  child: Text(
-                    '₺',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+              GestureDetector(
+                onTap: tapLogo,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  margin: const EdgeInsets.only(right: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xff0d9488),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Center(
+                    child: Text(
+                      '₺',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),

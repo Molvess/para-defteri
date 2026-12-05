@@ -352,78 +352,86 @@ class _ReminderEditorState extends State<ReminderEditor> {
                 ],
                 onChanged: busy ? null : (v) => setState(() => repeat = v!),
               ),
-              if (repeat != 'once') ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: interval,
-                  enabled: !busy,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Kaç aralıkta bir? (1–365)',
-                  ),
+              ExpansionTile(
+                title: const Text('Gelişmiş seçenekler'),
+                subtitle: const Text(
+                  'Tekrar aralığı, bitiş ve bildirim izinleri',
                 ),
-                Text(
-                  repeat == 'monthly'
-                      ? 'Seçtiğiniz ay gününde tekrarlanır. O gün yoksa ayın son günü kullanılır.'
-                      : 'Başlangıç tarihine göre seçilen aralıkta tekrarlanır.',
-                ),
-              ],
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Bitiş tarihi belirle'),
-                value: end != null,
-                onChanged: busy
-                    ? null
-                    : (v) => setState(
-                        () => end = v
-                            ? start.add(const Duration(days: 365))
-                            : null,
-                      ),
-              ),
-              if (end != null)
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final d = await showDatePicker(
-                            context: context,
-                            initialDate: end!,
-                            firstDate: DateTime(1900),
-                            lastDate: DateTime(2201),
-                          );
-                          if (d != null && mounted) setState(() => end = d);
-                        },
-                  child: Text('Bitiş: ${dateText(end!)}'),
-                ),
-              const SizedBox(height: 8),
-              const Text(
-                'Saatler telefonun yerel saatidir. Ödendi yapmak tekrarları kapatmaz; buradan duraklatın veya kaldırın. Borç silinince hatırlatıcı da iptal edilir.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                status == null
-                    ? 'İzin durumu kontrol ediliyor…'
-                    : 'Bildirim: ${status!['notifications'] == true ? 'açık' : 'kapalı'} · Kesin zamanlama: ${status!['exact'] == true ? 'açık' : 'kapalı (gecikebilir)'}',
-              ),
-              Wrap(
-                spacing: 8,
                 children: [
-                  TextButton(
-                    onPressed: busy
+                  if (repeat != 'once') ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: interval,
+                      enabled: !busy,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Kaç aralıkta bir? (1–365)',
+                      ),
+                    ),
+                    Text(
+                      repeat == 'monthly'
+                          ? 'Seçtiğiniz ay gününde tekrarlanır. O gün yoksa ayın son günü kullanılır.'
+                          : 'Başlangıç tarihine göre seçilen aralıkta tekrarlanır.',
+                    ),
+                  ],
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Bitiş tarihi belirle'),
+                    value: end != null,
+                    onChanged: busy
                         ? null
-                        : () => settings('openNotificationSettings'),
-                    child: const Text('Bildirim ayarları'),
+                        : (v) => setState(
+                            () => end = v
+                                ? start.add(const Duration(days: 365))
+                                : null,
+                          ),
                   ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => settings('openAlarmSettings'),
-                    child: const Text('Kesin alarm izni'),
+                  if (end != null)
+                    OutlinedButton(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final d = await showDatePicker(
+                                context: context,
+                                initialDate: end!,
+                                firstDate: DateTime(1900),
+                                lastDate: DateTime(2201),
+                              );
+                              if (d != null && mounted) setState(() => end = d);
+                            },
+                      child: Text('Bitiş: ${dateText(end!)}'),
+                    ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Saatler telefonun yerel saatidir. Ödendi yapmak tekrarları kapatmaz; buradan duraklatın veya kaldırın. Borç silinince hatırlatıcı da iptal edilir.',
+                    style: TextStyle(fontSize: 12),
                   ),
-                  TextButton(
-                    onPressed: busy ? null : refresh,
-                    child: const Text('Durumu yenile'),
+                  const SizedBox(height: 12),
+                  Text(
+                    status == null
+                        ? 'İzin durumu kontrol ediliyor…'
+                        : 'Bildirim: ${status!['notifications'] == true ? 'açık' : 'kapalı'} · Kesin zamanlama: ${status!['exact'] == true ? 'açık' : 'kapalı (gecikebilir)'}',
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => settings('openNotificationSettings'),
+                        child: const Text('Bildirim ayarları'),
+                      ),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => settings('openAlarmSettings'),
+                        child: const Text('Kesin alarm izni'),
+                      ),
+                      TextButton(
+                        onPressed: busy ? null : refresh,
+                        child: const Text('Durumu yenile'),
+                      ),
+                    ],
                   ),
                 ],
               ),

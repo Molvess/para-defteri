@@ -145,6 +145,7 @@ class _AccountPageState extends State<AccountPage>
     );
     if (confirmation != true) return;
     await SyncJournal.bindOwner(widget.store.db, user.id);
+    await widget.store.reload();
     await CloudSync(widget.store, client).run();
     if (mounted) setState(() => message = 'Defter eşitlendi.');
   }
@@ -178,7 +179,8 @@ class _AccountPageState extends State<AccountPage>
                     ? 'Henüz başarılı eşitleme yok.'
                     : 'Son başarılı eşitleme: ${displayDate(lastSync)}',
               ),
-              if (lastError != null) Text('Son eşitleme hatası: $lastError'),
+              if (user != null && lastError != null)
+                Text('Son eşitleme hatası: $lastError'),
               if (message != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
@@ -349,7 +351,16 @@ class _AccountPageState extends State<AccountPage>
                   onPressed: busy
                       ? null
                       : () => action(() async {
-                          await client.auth.signOut();
+                          try {
+                            await client.auth.signOut();
+                          } on AuthException {
+                            if (client.auth.currentUser != null) rethrow;
+                          }
+                          await widget.store.db.delete(
+                            'sync_state',
+                            where: 'id = ?',
+                            whereArgs: ['last_error'],
+                          );
                           if (mounted) setState(() {});
                         }),
                   child: const Text('Çıkış yap'),

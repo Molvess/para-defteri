@@ -11,6 +11,7 @@ class LedgerStore extends ChangeNotifier {
   List<Debt> debts = const [];
   Map<String, Person> people = const {};
   bool isDark = true;
+  String? ownerId;
   String? reminderError;
   Future<void> Function(List<Debt>)? syncAlarms;
   Future<void> _syncQueue = Future.value();
@@ -56,6 +57,7 @@ class LedgerStore extends ChangeNotifier {
   }
 
   Future<void> reload() async {
+    ownerId = await SyncJournal.owner(db);
     final settings = await db.query(
       'settings',
       where: 'id = ?',
@@ -148,6 +150,15 @@ class LedgerStore extends ChangeNotifier {
       throw StateError('Bu kişiye bağlı borçları önce silin.');
     }
     await db.delete('people', where: 'id = ?', whereArgs: [person.key]);
+    await reload();
+  }
+
+  Future<void> clearLedger() async {
+    await db.transaction((tx) async {
+      await tx.delete('debts');
+      await tx.delete('people');
+      await tx.delete('settings', where: 'id = ?', whereArgs: ['theme']);
+    });
     await reload();
   }
 

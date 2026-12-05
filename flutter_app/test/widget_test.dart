@@ -141,7 +141,7 @@ void main() {
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('Defter araçları'), findsOneWidget);
     expect(find.text('Ekran yenileme hızı'), findsNothing);
-    expect(find.text('JSON yedek kaydet'), findsOneWidget);
+    expect(find.text('İçe / dışa aktar'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -255,10 +255,12 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(platform, null));
       await tester.pumpWidget(shell(LedgerHome(store: store)));
       for (final scenario in [
-        ('CSV / JSON içe aktar', 'Dosya seç', 'open'),
-        ('JSON yedek kaydet', 'Kaydetme yeri seç', 'save'),
+        ('JSON / CSV içe aktar', 'Dosya seç', 'open'),
+        ('JSON yedeği dışa aktar', 'Kaydetme yeri seç', 'save'),
       ]) {
         await tester.tap(find.byTooltip('Yedekleme ve aktarım'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('İçe / dışa aktar'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(scenario.$1));
         await tester.pump(const Duration(milliseconds: 350));
@@ -267,6 +269,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(calls.length, before);
         await tester.tap(find.byTooltip('Yedekleme ve aktarım'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('İçe / dışa aktar'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(scenario.$1));
         await tester.pump(const Duration(milliseconds: 350));
