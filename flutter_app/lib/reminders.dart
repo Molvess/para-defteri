@@ -1,11 +1,15 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app.dart';
 import 'ledger.dart';
 import 'store.dart';
+
+bool get _isIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
 Future<void> syncAndroidReminders(List<Debt> debts) async {
   final items = debts
@@ -196,7 +200,9 @@ class _ReminderEditorState extends State<ReminderEditor> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => error = 'Android ayarları açılamadı. Telefon ayarlarından izinleri kontrol edin.',
+          () => error = _isIos
+              ? 'iOS ayarları açılamadı. Ayarlar → Para Defteri bölümünden bildirim izinlerini kontrol edin.'
+              : 'Android ayarları açılamadı. Telefon ayarlarından izinleri kontrol edin.',
         );
       }
     }
@@ -271,7 +277,9 @@ class _ReminderEditorState extends State<ReminderEditor> {
           remove
               ? 'Hatırlatıcı kaldırıldı.'
               : enabled
-              ? 'Hatırlatıcı kaydedildi.${status?['exact'] == true ? '' : ' Kesin alarm izni yok; Android bildirimi geciktirebilir.'}'
+              ? (_isIos
+                    ? 'Hatırlatıcı kaydedildi.'
+                    : 'Hatırlatıcı kaydedildi.${status?['exact'] == true ? '' : ' Kesin alarm izni yok; Android bildirimi geciktirebilir.'}')
               : 'Hatırlatıcı duraklatıldı.',
         );
         Navigator.pop(context);
@@ -410,6 +418,8 @@ class _ReminderEditorState extends State<ReminderEditor> {
                   Text(
                     status == null
                         ? 'İzin durumu kontrol ediliyor…'
+                        : _isIos
+                        ? 'Bildirim: ${status!['notifications'] == true ? 'açık' : 'kapalı'}'
                         : 'Bildirim: ${status!['notifications'] == true ? 'açık' : 'kapalı'} · Kesin zamanlama: ${status!['exact'] == true ? 'açık' : 'kapalı (gecikebilir)'}',
                   ),
                   Wrap(
@@ -421,12 +431,13 @@ class _ReminderEditorState extends State<ReminderEditor> {
                             : () => settings('openNotificationSettings'),
                         child: const Text('Bildirim ayarları'),
                       ),
-                      TextButton(
-                        onPressed: busy
-                            ? null
-                            : () => settings('openAlarmSettings'),
-                        child: const Text('Kesin alarm izni'),
-                      ),
+                      if (!_isIos)
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => settings('openAlarmSettings'),
+                          child: const Text('Kesin alarm izni'),
+                        ),
                       TextButton(
                         onPressed: busy ? null : refresh,
                         child: const Text('Durumu yenile'),
