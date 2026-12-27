@@ -1,10 +1,13 @@
-#!/usr/bin/env bash
+!/usr/bin/env bash
 set -euo pipefail
 
 # Mac uzerinde ayri bir Xcode calisma klasoru hazirlar.
 # Windows APK projesine ve paylasimli klasore dokunmaz.
 
-SHARE_DIR="${SHARE_DIR:-$HOME/Desktop/ReimShare/para-defteri}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SHARE_DIR="${SHARE_DIR:-}"
+DEFAULT_CLOUD_SHARE="$HOME/Desktop/ReimShare/para-defteri-cloud-src"
+DEFAULT_SHARE_DIR="$HOME/Desktop/ReimShare/para-defteri"
 DEST_DIR="${DEST_DIR:-$HOME/XcodeProjects/para-defteri-ios}"
 REPO_URL="${REPO_URL:-https://github.com/Molvess/para-defteri.git}"
 REPO_BRANCH="${REPO_BRANCH:-feat/local-first-cloud}"
@@ -68,18 +71,36 @@ check_dependencies() {
 }
 
 resolve_source() {
-  if [[ -f "$SHARE_DIR/flutter_app/pubspec.yaml" ]]; then
+  if [[ -n "$SHARE_DIR" && -f "$SHARE_DIR/flutter_app/pubspec.yaml" ]]; then
     SOURCE_DIR="$SHARE_DIR"
-    SOURCE_KIND="Paylasimli klasor (ReimShare)"
+    SOURCE_KIND="Paylasimli klasor (SHARE_DIR)"
+    return
+  fi
+
+  if [[ -f "$SCRIPT_DIR/para-defteri-cloud-src/flutter_app/ios/Runner.xcodeproj/project.pbxproj" ]]; then
+    SOURCE_DIR="$SCRIPT_DIR/para-defteri-cloud-src"
+    SOURCE_KIND="Paylasimli cloud+iOS kaynagi ($SCRIPT_DIR/para-defteri-cloud-src)"
+    return
+  fi
+
+  if [[ -f "$DEFAULT_CLOUD_SHARE/flutter_app/ios/Runner.xcodeproj/project.pbxproj" ]]; then
+    SOURCE_DIR="$DEFAULT_CLOUD_SHARE"
+    SOURCE_KIND="Paylasimli cloud+iOS kaynagi (ReimShare)"
+    return
+  fi
+
+  if [[ -f "$DEFAULT_SHARE_DIR/flutter_app/ios/Runner.xcodeproj/project.pbxproj" ]]; then
+    SOURCE_DIR="$DEFAULT_SHARE_DIR"
+    SOURCE_KIND="Paylasimli klasor (ReimShare/para-defteri)"
     return
   fi
 
   if ! command -v git >/dev/null 2>&1; then
-    err "SHARE_DIR icinde proje bulunamadi ve git kurulu degil. SHARE_DIR yolunu kontrol edin veya 'xcode-select --install' ile git kurun."
+    err "Guncel iOS kaynak klasoru bulunamadi ve git kurulu degil. SHARE_DIR yolunu kontrol edin veya 'xcode-select --install' ile git kurun."
     exit 1
   fi
 
-  say "Paylasimli klasorde pubspec.yaml bulunamadi ($SHARE_DIR); Git deposu kullanilacak."
+  say "Paylasimli klasorde guncel iOS kaynaklari bulunamadi; Git deposu kullanilacak."
   mkdir -p "$HOME/XcodeProjects"
 
   if [[ -d "$SOURCE_CACHE_DIR/.git" ]]; then
@@ -194,13 +215,23 @@ main() {
   if [[ "$BUILD_SIMULATOR" == "1" ]]; then
     say "iOS Simulator derlemesi baslatiliyor (--no-codesign)..."
     cd "$DEST_DIR/flutter_app"
-    if ! flutter build ios --simulator --no-codesign 2>&1 | tee "$TMP_LOG"; then
+    if flutter build ios --simulator --no-codesign 2>&1 | tee "$TMP_LOG"; then
       check_arch_mlkit_note "$ARCH" "$TMP_LOG"
-      err "Simulator derlemesi basarisiz oldu. Intel/x86_64 QEMU uzerinde gercek cihaz icin BUILD_SIMULATOR=0 ile calistirabilirsiniz."
+      SIM_BUILD_STATUS="basarili"
+    elif [[ "$ARCH" == "x86_64" ]]; then
+      check_arch_mlkit_note "$ARCH" "$TMP_LOG"
+      say "UYARI: x86_64 Simulator derlemesi basarisiz oldu; gercek arm64 iOS hedefiyle kod imzasiz derleme deneniyor (flutter build ios --no-codesign)..."
+      if flutter build ios --no-codesign 2>&1 | tee "$TMP_LOG"; then
+        SIM_BUILD_STATUS="simulator atlandi (x86_64); arm64 device --no-codesign derlemesi basarili"
+      else
+        say "UYARI: arm64 --no-codesign derlemesi de basarisiz oldu; inceleme icin Xcode acilacak."
+        SIM_BUILD_STATUS="basarisiz (Xcode icinden kontrol edin)"
+      fi
+    else
+      check_arch_mlkit_note "$ARCH" "$TMP_LOG"
+      err "Simulator derlemesi basarisiz oldu."
       exit 1
     fi
-    check_arch_mlkit_note "$ARCH" "$TMP_LOG"
-    SIM_BUILD_STATUS="basarili"
   fi
 
   SIM_STATUS="atlandi (BOOT_SIMULATOR=$BOOT_SIMULATOR)"
