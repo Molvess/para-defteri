@@ -26,6 +26,11 @@ String? validateCredentials(
 String friendlyAuthError(AuthException error) {
   final code = error.code?.toLowerCase();
   final detail = error.message.toLowerCase();
+  if (code == 'refresh_token_not_found' ||
+      code == 'refresh_token_already_used' ||
+      detail.contains('refresh token not found')) {
+    return 'Oturum sona erdi. Yerel kayıtlarınız korundu. Tekrar giriş yapın.';
+  }
   if (code == 'anonymous_provider_disabled' ||
       detail.contains('anonymous sign-ins are disabled')) {
     return 'Kayıt için e-posta adresinizi ve şifrenizi girin.';
@@ -62,4 +67,12 @@ String friendlyAuthError(AuthException error) {
     return 'Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.';
   }
   return 'İşlem tamamlanamadı. Bilgilerinizi kontrol edip tekrar deneyin.';
+}
+
+Future<void> signOutOfLedger(SupabaseClient client) async {
+  try {
+    await client.auth.signOut(scope: SignOutScope.local);
+  } on AuthException {
+    if (client.auth.currentSession != null) rethrow;
+  }
 }

@@ -8,6 +8,7 @@ import 'sync_journal.dart';
 
 class LedgerStore extends ChangeNotifier {
   final Database db;
+  final syncStatus = ValueNotifier<int>(0);
   List<Debt> debts = const [];
   Map<String, Person> people = const {};
   bool isDark = true;
@@ -19,6 +20,7 @@ class LedgerStore extends ChangeNotifier {
   static Future<LedgerStore> open({
     String? path,
     DatabaseFactory? factory,
+    bool background = false,
   }) async {
     final f = factory ?? databaseFactory;
     final location =
@@ -26,6 +28,7 @@ class LedgerStore extends ChangeNotifier {
     final db = await f.openDatabase(
       location,
       options: OpenDatabaseOptions(
+        singleInstance: !background,
         version: 4,
         onCreate: (db, version) async {
           await db.execute(
@@ -188,6 +191,7 @@ class LedgerStore extends ChangeNotifier {
         await tx.delete('activity');
         await tx.delete('sync_outbox');
         await tx.delete('sync_records');
+        await tx.delete('sync_state', where: "id LIKE 'conflict:%'");
         await tx.delete(
           'sync_state',
           where: 'id IN (?, ?, ?)',
@@ -203,21 +207,6 @@ class LedgerStore extends ChangeNotifier {
       }
     });
     await reload();
-  }
-
-  /// Repairs the previous signed-out clear behavior, which left queued cloud
-  /// deletions even though the user only meant to empty this device.
-  Future<void> prepareEmptyCloudRestore() async {
-    if (debts.isNotEmpty || people.isNotEmpty) return;
-    await db.transaction((tx) async {
-      await tx.delete('sync_outbox');
-      await tx.delete('sync_records');
-      await tx.delete(
-        'sync_state',
-        where: 'id IN (?, ?, ?)',
-        whereArgs: ['cursor', 'last_sync', 'last_error'],
-      );
-    });
   }
 
   Future<void> logActivity(String kind, int count) async {

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'ledger.dart';
+import 'auth_feedback.dart';
 import 'store.dart';
 import 'dialogs.dart';
 import 'person_avatar.dart';
@@ -14,6 +15,9 @@ import 'reminders.dart';
 import 'account_page.dart';
 import 'cloud_coordinator.dart';
 import 'cloud_sync.dart';
+import 'evdeyim_page.dart';
+import 'shared_models.dart';
+import 'shared_repository.dart';
 import 'supabase_config.dart';
 import 'ocean_sync_background.dart';
 
@@ -128,7 +132,8 @@ ThemeData lightTheme() => ThemeData(
 
 class LedgerApp extends StatefulWidget {
   final LedgerStore? store;
-  const LedgerApp({super.key, this.store});
+  final SharedLedgerRepository? sharedRepository;
+  const LedgerApp({super.key, this.store, this.sharedRepository});
   @override
   State<LedgerApp> createState() => _LedgerAppState();
 }
@@ -140,23 +145,37 @@ class _LedgerAppState extends State<LedgerApp> {
   CloudCoordinator? coordinator;
   StreamSubscription<AuthState>? authSubscription;
   bool passwordRecovery = false;
+  final navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!cloudAvailable) return;
+    authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
+      state,
+    ) {
+      if (!mounted) return;
+      if (state.event == AuthChangeEvent.passwordRecovery) {
+        navigatorKey.currentState?.popUntil((route) => route.isFirst);
+        setState(() => passwordRecovery = true);
+      } else if (state.event == AuthChangeEvent.signedOut && passwordRecovery) {
+        setState(() => passwordRecovery = false);
+      }
+    }, onError: (Object error, StackTrace stackTrace) {});
+  }
+
   late Future<LedgerStore> future = widget.store != null
       ? Future.value(widget.store!)
-      : LedgerStore.open().then((store) async {
-          store.syncAlarms = syncAndroidReminders;
-          await store.syncReminders();
-          if (cloudAvailable) {
-            coordinator = CloudCoordinator(store, Supabase.instance.client);
-            authSubscription = Supabase.instance.client.auth.onAuthStateChange
-                .listen((state) {
-                  if (state.event == AuthChangeEvent.passwordRecovery &&
-                      mounted) {
-                    setState(() => passwordRecovery = true);
-                  }
-                }, onError: (Object error, StackTrace stackTrace) {});
-          }
-          return store;
-        });
+      : openStore();
+
+  Future<LedgerStore> openStore() => LedgerStore.open().then((store) async {
+    store.syncAlarms = syncAndroidReminders;
+    await store.syncReminders();
+    if (cloudAvailable) {
+      coordinator = CloudCoordinator(store, Supabase.instance.client);
+    }
+    return store;
+  });
 
   @override
   void dispose() {
@@ -176,26 +195,26 @@ class _LedgerAppState extends State<LedgerApp> {
           home: Scaffold(
             body: Center(
               child: snapshot.hasError
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.error_outline, color: red),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Kayıtlar açılamadı. Verileriniz sıfırlanmadı.',
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: () => setState(() {
-                            future = LedgerStore.open().then((store) async {
-                              store.syncAlarms = syncAndroidReminders;
-                              await store.syncReminders();
-                              return store;
-                            });
-                          }),
-                          child: const Text('Tekrar dene'),
-                        ),
-                      ],
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.error_outline, color: red),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Kayıtlar açılamadı. Verileriniz sıfırlanmadı.',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: () => setState(() {
+                              future = openStore();
+                            }),
+                            child: const Text('Tekrar dene'),
+                          ),
+                        ],
+                      ),
                     )
                   : const CircularProgressIndicator(),
             ),
@@ -206,6 +225,7 @@ class _LedgerAppState extends State<LedgerApp> {
         listenable: store,
         builder: (context, _) => MaterialApp(
           debugShowCheckedModeBanner: false,
+          navigatorKey: navigatorKey,
           title: 'Para Defteri',
           locale: const Locale('tr'),
           supportedLocales: const [Locale('tr')],
@@ -221,7 +241,10 @@ class _LedgerAppState extends State<LedgerApp> {
                       setState(() => passwordRecovery = false),
                 )
               : !cloudAvailable
-              ? LedgerHome(store: store)
+              ? LedgerHome(
+                  store: store,
+                  sharedRepository: widget.sharedRepository,
+                )
               : StreamBuilder<AuthState>(
                   stream: Supabase.instance.client.auth.onAuthStateChange,
                   builder: (context, _) {
@@ -229,23 +252,31 @@ class _LedgerAppState extends State<LedgerApp> {
                     if (store.ownerId == null ||
                         current == null ||
                         current.id == store.ownerId) {
-                      return LedgerHome(store: store, cloudAvailable: true);
+                      return LedgerHome(
+                        store: store,
+                        cloudAvailable: true,
+                        sharedRepository: widget.sharedRepository,
+                      );
                     }
                     return Scaffold(
                       appBar: AppBar(title: const Text('Hesap uyuşmazlığı')),
                       body: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text(
-                              'Bu cihazdaki defter farklı bir hesaba bağlı.',
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  Supabase.instance.client.auth.signOut(),
-                              child: const Text('Çıkış yap'),
-                            ),
-                          ],
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Bu cihazdaki defter farklı bir hesaba bağlı.',
+                                textAlign: TextAlign.center,
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    signOutOfLedger(Supabase.instance.client),
+                                child: const Text('Çıkış yap'),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -266,10 +297,12 @@ class Startup extends StatelessWidget {
 class LedgerHome extends StatefulWidget {
   final LedgerStore store;
   final bool cloudAvailable;
+  final SharedLedgerRepository? sharedRepository;
   const LedgerHome({
     super.key,
     required this.store,
     this.cloudAvailable = false,
+    this.sharedRepository,
   });
   @override
   State<LedgerHome> createState() => _LedgerHomeState();
@@ -279,11 +312,29 @@ class _LedgerHomeState extends State<LedgerHome>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int direction = 0, payment = 0;
   int logoTaps = 0;
+  String? appVersion;
   DateTime? lastLogoTap;
   bool busy = false, summaries = true;
   double? syncProgress;
   late final AnimationController oceanMotion;
+  SharedLedgerRepository? _supabaseSharedRepository;
+  StreamSubscription<AuthState>? _sharedAuthSubscription;
+  int sharedPendingCount = 0;
+  int _badgeRequestId = 0;
+  String? _lastSharedUserId;
+
   LedgerStore get store => widget.store;
+
+  SharedLedgerRepository? get sharedRepository {
+    if (widget.sharedRepository != null) return widget.sharedRepository;
+    if (!widget.cloudAvailable) return null;
+    return _supabaseSharedRepository ??= SupabaseSharedRepository(
+      Supabase.instance.client,
+    );
+  }
+
+  bool get evdeyimAvailable => sharedRepository != null;
+
   @override
   void initState() {
     super.initState();
@@ -292,10 +343,107 @@ class _LedgerHomeState extends State<LedgerHome>
       duration: const Duration(milliseconds: 2400),
     );
     WidgetsBinding.instance.addObserver(this);
+    _listenSharedAuth();
+    unawaited(loadVersion());
+    unawaited(refreshSharedBadge());
+  }
+
+  void _listenSharedAuth() {
+    _sharedAuthSubscription?.cancel();
+    _sharedAuthSubscription = null;
+    if (!widget.cloudAvailable || widget.sharedRepository != null) return;
+    _sharedAuthSubscription = Supabase.instance.client.auth.onAuthStateChange
+        .listen(
+          (_) {
+            if (mounted) unawaited(refreshSharedBadge());
+          },
+          onError: (Object _, StackTrace _) {},
+        );
+  }
+
+  @override
+  void didUpdateWidget(LedgerHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cloudAvailable != widget.cloudAvailable ||
+        oldWidget.sharedRepository != widget.sharedRepository) {
+      _listenSharedAuth();
+      unawaited(refreshSharedBadge());
+    } else if (sharedRepository?.currentUserId != _lastSharedUserId) {
+      unawaited(refreshSharedBadge());
+    }
+  }
+
+  Future<void> refreshSharedBadge() async {
+    final requestId = ++_badgeRequestId;
+    final repo = sharedRepository;
+    if (repo == null || !repo.isSignedIn) {
+      _lastSharedUserId = null;
+      if (mounted && sharedPendingCount != 0) {
+        setState(() => sharedPendingCount = 0);
+      }
+      return;
+    }
+    _lastSharedUserId = repo.currentUserId;
+    try {
+      final overview = await repo.fetchOverview();
+      if (!mounted || requestId != _badgeRequestId) return;
+      final count = overview.actionRequiredCount;
+      if (count != sharedPendingCount) {
+        setState(() => sharedPendingCount = count);
+      }
+    } on SharedLedgerException catch (e) {
+      if (!mounted || requestId != _badgeRequestId) return;
+      if ((e.schemaNotDeployed || e.authRequired) && sharedPendingCount != 0) {
+        setState(() => sharedPendingCount = 0);
+      }
+    } catch (_) {
+      // Transient failure keeps the current badge quietly without user noise.
+    }
+  }
+
+  Future<void> openEvdeyim() async {
+    final repo = sharedRepository;
+    if (repo == null) return;
+    while (mounted) {
+      var openAccount = false;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (pageContext) => EvdeyimSendeyimPage(
+            repository: repo,
+            onOpenAccount: widget.cloudAvailable
+                ? () {
+                    openAccount = true;
+                    Navigator.of(pageContext).pop();
+                  }
+                : null,
+          ),
+        ),
+      );
+      if (!openAccount || !mounted) break;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => AccountPage(store: store)),
+      );
+      if (!mounted || !repo.isSignedIn) break;
+    }
+    if (mounted) await refreshSharedBadge();
+  }
+
+  Future<void> loadVersion() async {
+    try {
+      final version = await platform.invokeMethod<String>('appVersion');
+      if (mounted && version != null && version.isNotEmpty) {
+        setState(() => appVersion = version);
+      }
+    } on MissingPluginException {
+      // No Android package in widget tests.
+    } on PlatformException {
+      // The ledger remains usable without package metadata.
+    }
   }
 
   @override
   void dispose() {
+    _sharedAuthSubscription?.cancel();
     oceanMotion.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -303,7 +451,10 @@ class _LedgerHomeState extends State<LedgerHome>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !busy) store.syncReminders();
+    if (state == AppLifecycleState.resumed) {
+      if (!busy) store.syncReminders();
+      unawaited(refreshSharedBadge());
+    }
   }
 
   Future<void> action(Future<void> Function() work, [String? success]) async {
@@ -337,6 +488,7 @@ class _LedgerHomeState extends State<LedgerHome>
     oceanMotion.repeat();
     try {
       if (widget.cloudAvailable &&
+          store.ownerId != null &&
           store.ownerId == Supabase.instance.client.auth.currentUser?.id) {
         await CloudSync(store, Supabase.instance.client).run(
           onProgress: (value) {
@@ -347,8 +499,14 @@ class _LedgerHomeState extends State<LedgerHome>
         await store.reload();
         if (mounted) setState(() => syncProgress = 1);
       }
+      unawaited(refreshSharedBadge());
     } catch (error) {
-      if (mounted) notice(context, 'Eşitleme tamamlanamadı: $error');
+      if (mounted) {
+        notice(
+          context,
+          error is StateError ? error.message : 'Eşitleme tamamlanamadı. Bağlantınızı ve oturumunuzu kontrol edin.',
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => syncProgress = 1);
@@ -370,7 +528,9 @@ class _LedgerHomeState extends State<LedgerHome>
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Borç silinsin mi?'),
-        content: Text('${debt.name} · ${money(debt.cents)}'),
+        content: SingleChildScrollView(
+          child: Text('${debt.name} · ${money(debt.cents)}'),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -414,26 +574,28 @@ class _LedgerHomeState extends State<LedgerHome>
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${person.name} · IBAN seç',
-                style: Theme.of(sheetContext).textTheme.titleLarge,
-              ),
-              for (final account in person.accounts)
-                ListTile(
-                  title: Text(account.label.isEmpty ? 'IBAN' : account.label),
-                  subtitle: Text(maskedIban(account.iban)),
-                  trailing: const Icon(Icons.copy),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    copyIban(context, account.iban);
-                  },
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${person.name} · IBAN seç',
+                  style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
-            ],
+                for (final account in person.accounts)
+                  ListTile(
+                    title: Text(account.label.isEmpty ? 'IBAN' : account.label),
+                    subtitle: Text(maskedIban(account.iban)),
+                    trailing: const Icon(Icons.copy),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      copyIban(context, account.iban);
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -527,53 +689,113 @@ class _LedgerHomeState extends State<LedgerHome>
     logoTaps = 0;
     showDialog<void>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Para Defteri'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('MIT Lisansı'),
-            const SizedBox(height: 12),
-            const Text(
-              'YAZAR: MOLVESS',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            TextButton.icon(
-              onPressed: () => launchUrl(
-                Uri.parse('https://github.com/Molvess/para-defteri'),
-                mode: LaunchMode.externalApplication,
+      builder: (c) {
+        final scheme = Theme.of(c).colorScheme;
+        final isDark = Theme.of(c).brightness == Brightness.dark;
+        final accent = isDark
+            ? const Color(0xff7fd4ca)
+            : const Color(0xff0d9488);
+        return AlertDialog(
+          title: const Text('Para Defteri'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: isDark
+                            ? const [Color(0xff132732), Color(0xff1b2b38)]
+                            : const [Color(0xffeaf7f5), Color(0xfff0f6fb)],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: accent.withValues(alpha: isDark ? 0.45 : 0.35),
+                      ),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: scheme.onSurface.withValues(alpha: 0.92),
+                        ),
+                        children: [
+                          TextSpan(
+                            text:
+                                '~* Para Defteri *~\n#borc_takibi - #alacak_verecek\n\n',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                          const TextSpan(
+                            text:
+                                "\$ Kuruşuna kadar şeffaf, 'kişisel' ve ortak defterin;\n~ Dostluklar bozulmasın, hesaplar _asla_ şaşmasın diye! *",
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('MIT Lisansı'),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'YAZAR: MOLVESS',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://github.com/Molvess/para-defteri'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      icon: const Icon(Icons.open_in_new),
+                      label: const Text('GitHub deposunu aç'),
+                    ),
+                  ),
+                ],
               ),
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('GitHub deposunu aç'),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Kapat'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Kapat'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Future<void> clearAll() async {
-    final cloudLinked =
+    bool linked() =>
         widget.cloudAvailable &&
+        store.ownerId != null &&
         store.ownerId == Supabase.instance.client.auth.currentUser?.id;
+    final cloudLinked = linked();
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Tüm kayıtlar silinsin mi?'),
-        content: Text(
-          cloudLinked
-              ? 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar bu cihazdan ve bağlı bulut hesabından silinir.'
-              : store.ownerId == null
-              ? 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar bu cihazdan silinir. Bu defter bir bulut hesabına bağlı değil.'
-              : 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar yalnızca bu cihazdan silinir. Bulut yedeğiniz korunur.',
+        content: SingleChildScrollView(
+          child: Text(
+            cloudLinked
+                ? 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar bu cihazdan ve bağlı bulut hesabından silinir.'
+                : store.ownerId == null
+                ? 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar bu cihazdan silinir. Bu defter bir bulut hesabına bağlı değil.'
+                : 'Borçlar, kişiler, IBAN, fotoğraflar ve hatırlatıcılar yalnızca bu cihazdan silinir. Bulut yedeğiniz korunur.',
+          ),
         ),
         actions: [
           TextButton(
@@ -592,8 +814,10 @@ class _LedgerHomeState extends State<LedgerHome>
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Son onay'),
-        content: const Text(
-          'Bu defterdeki bütün kayıtlar kaldırılacak. Bulut geçmişi ayrı kalır.',
+        content: const SingleChildScrollView(
+          child: Text(
+            'Bu defterdeki bütün kayıtlar kaldırılacak. Bulut geçmişi ayrı kalır.',
+          ),
         ),
         actions: [
           TextButton(
@@ -608,6 +832,10 @@ class _LedgerHomeState extends State<LedgerHome>
       ),
     );
     if (confirmed == true && mounted) {
+      if (cloudLinked != linked()) {
+        notice(context, 'Oturum değişti. Silme işlemi iptal edildi.');
+        return;
+      }
       await action(
         cloudLinked ? store.clearLedger : store.clearLocalLedger,
         'Defter temizlendi.',
@@ -619,22 +847,24 @@ class _LedgerHomeState extends State<LedgerHome>
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: const Text('JSON / CSV içe aktar'),
-              onTap: () => Navigator.pop(c, 'import'),
-            ),
-            ListTile(
-              title: const Text('JSON yedeği dışa aktar'),
-              onTap: () => Navigator.pop(c, 'json'),
-            ),
-            ListTile(
-              title: const Text('CSV dışa aktar'),
-              onTap: () => Navigator.pop(c, 'csv'),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: const Text('JSON / CSV içe aktar'),
+                onTap: () => Navigator.pop(c, 'import'),
+              ),
+              ListTile(
+                title: const Text('JSON yedeği dışa aktar'),
+                onTap: () => Navigator.pop(c, 'json'),
+              ),
+              ListTile(
+                title: const Text('CSV dışa aktar'),
+                onTap: () => Navigator.pop(c, 'csv'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -675,6 +905,13 @@ class _LedgerHomeState extends State<LedgerHome>
                 ),
                 const SizedBox(height: 20),
                 for (final item in [
+                  if (evdeyimAvailable)
+                    (
+                      'evdeyim',
+                      Icons.groups_outlined,
+                      'EvdeyimSendeyim',
+                      'Grup harcamaları ve karşılıklı borçlar',
+                    ),
                   if (widget.cloudAvailable)
                     (
                       'account',
@@ -747,10 +984,13 @@ class _LedgerHomeState extends State<LedgerHome>
     );
     if (!mounted) return;
     switch (choice) {
+      case 'evdeyim':
+        await openEvdeyim();
       case 'account':
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => AccountPage(store: store)),
         );
+        if (mounted) await refreshSharedBadge();
       case 'reminders':
         await showDialog<void>(
           context: context,
@@ -887,25 +1127,42 @@ class _LedgerHomeState extends State<LedgerHome>
                             letterSpacing: -0.3,
                           ),
                         ),
-                        Text(
-                          'v1.1.8',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: Theme.of(context).colorScheme.onSurface
-                                .withValues(alpha: 0.55),
+                        if (appVersion != null)
+                          Text(
+                            'v$appVersion',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: Theme.of(context).colorScheme.onSurface
+                                  .withValues(alpha: 0.55),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
                 ],
               ),
               actions: [
+                if (evdeyimAvailable)
+                  IconButton(
+                    tooltip: 'EvdeyimSendeyim',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: busy ? null : openEvdeyim,
+                    icon: Badge(
+                      isLabelVisible: sharedPendingCount > 0,
+                      label: Text(
+                        sharedPendingCount > 99 ? '99+' : '$sharedPendingCount',
+                      ),
+                      child: const Icon(Icons.groups_outlined),
+                    ),
+                  ),
                 IconButton(
                   tooltip: widget.store.isDark
                       ? 'Açık temaya geç'
                       : 'Koyu temaya geç',
+                  visualDensity: VisualDensity.compact,
                   onPressed: busy
                       ? null
                       : () => action(widget.store.toggleTheme),
@@ -917,11 +1174,13 @@ class _LedgerHomeState extends State<LedgerHome>
                 ),
                 IconButton(
                   tooltip: 'Kişiler ve IBAN',
+                  visualDensity: VisualDensity.compact,
                   onPressed: busy ? null : () => people(),
                   icon: const Icon(Icons.people_outline),
                 ),
                 IconButton(
                   tooltip: 'Yedekleme ve aktarım',
+                  visualDensity: VisualDensity.compact,
                   onPressed: busy ? null : showTools,
                   icon: const Icon(Icons.more_vert),
                 ),
@@ -934,7 +1193,10 @@ class _LedgerHomeState extends State<LedgerHome>
                   constraints: const BoxConstraints(maxWidth: 900),
                   child: Column(
                     children: [
-                      if (busy) const LinearProgressIndicator(minHeight: 2),
+                      SizedBox(
+                        height: 2,
+                        child: busy ? const LinearProgressIndicator() : null,
+                      ),
                       if (store.reminderError != null)
                         MaterialBanner(
                           content: Text(store.reminderError!),
@@ -1325,6 +1587,7 @@ class DebtCard extends StatelessWidget {
             Row(
               children: [
                 InkWell(
+                  borderRadius: BorderRadius.circular(12),
                   onTap: manage,
                   child: PersonAvatar(person: person, name: debt.name),
                 ),
@@ -1434,13 +1697,17 @@ class DebtCard extends StatelessWidget {
               children: [
                 OutlinedButton.icon(
                   onPressed: busy ? null : toggle,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: debt.paid ? amber : green,
-                    backgroundColor: debt.paid
-                        ? const Color(0xff352e23)
-                        : const Color(0xff203c31),
-                    side: BorderSide(color: debt.paid ? amber : green),
-                  ),
+                  style: Theme.of(context).brightness == Brightness.dark
+                      ? null
+                      : OutlinedButton.styleFrom(
+                          foregroundColor: debt.paid
+                              ? const Color(0xff854d0e)
+                              : const Color(0xff166534),
+                          backgroundColor: debt.paid
+                              ? const Color(0xfffffbeb)
+                              : const Color(0xfff0fdf4),
+                          side: BorderSide(color: debt.paid ? amber : green),
+                        ),
                   icon: Icon(
                     debt.paid ? Icons.undo : Icons.check_circle_outline,
                     size: 18,

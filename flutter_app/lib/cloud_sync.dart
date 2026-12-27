@@ -11,35 +11,111 @@ class CloudSync {
   static final Map<Database, Future<void>> _activeRuns = {};
   final LedgerStore store;
   final SupabaseClient client;
-  CloudSync(this.store, this.client);
+  final String? _account;
+  CloudSync(this.store, this.client) : _account = client.auth.currentUser?.id;
+
+  void _checkSession() {
+    if (_account == null || client.auth.currentUser?.id != _account) {
+      throw StateError('Oturum değişti. Defter hesabıyla tekrar giriş yapın.');
+    }
+  }
+
+  Future<void> _verifyOwner() async {
+    if (await SyncJournal.owner(store.db) != _account) {
+      throw StateError('Bu defterin hesabıyla giriş yapın.');
+    }
+    _checkSession();
+  }
+
+  Future<List<LedgerConflict>> conflicts() async {
+    await _verifyOwner();
+    final rows = await store.db.rawQuery("""
+      SELECT s.value, o.* FROM sync_outbox o JOIN sync_state s
+      ON s.id = 'conflict:' || o.kind || ':' || o.local_id
+    """);
+    _checkSession();
+    return rows.map(LedgerConflict.new).toList();
+  }
+
+  Future<void> resolve(LedgerConflict choice, {required bool keepLocal}) async {
+    await _verifyOwner();
+    final event = choice.remote;
+    final key = [choice.kind, choice.localId];
+    await store.db.transaction((tx) async {
+      final current = await tx.query(
+        'sync_state',
+        where: 'id = ? AND value = ?',
+        whereArgs: [choice.id, choice.raw],
+      );
+      final pending = await tx.query(
+        'sync_outbox',
+        where: 'kind = ? AND local_id = ? AND operation_id = ?',
+        whereArgs: [...key, choice.operation],
+      );
+      _checkSession();
+      if (current.isEmpty || pending.isEmpty) {
+        throw StateError('Kayıt değişti. Sürümleri yeniden karşılaştırın.');
+      }
+      const where = 'kind = ? AND local_id = ?';
+      if (keepLocal) {
+        await tx.update(
+          'sync_records',
+          {
+            'remote_id': event['remote_id'],
+            'server_revision': event['revision'],
+          },
+          where: where,
+          whereArgs: key,
+        );
+        await tx.rawUpdate(
+          '''UPDATE sync_outbox SET remote_id = ?,
+          operation_id = lower(hex(randomblob(16))) WHERE kind = ? AND local_id = ?''',
+          [event['remote_id'], ...key],
+        );
+      } else {
+        await tx.delete('sync_outbox', where: where, whereArgs: key);
+        await tx.update(
+          'sync_records',
+          {'remote_id': event['remote_id'], 'server_revision': 0},
+          where: where,
+          whereArgs: key,
+        );
+        await _applyRemote(tx, event);
+      }
+      await tx.delete('sync_state', where: 'id = ?', whereArgs: [choice.id]);
+      _checkSession();
+    });
+    await store.reload();
+  }
 
   Future<int> pendingCount() async => Sqflite.firstIntValue(
     await store.db.rawQuery('SELECT count(*) FROM sync_outbox'),
   )!;
 
   Future<List<Map<String, dynamic>>> recentHistory() async {
-    if (client.auth.currentUser?.id != await SyncJournal.owner(store.db)) {
-      throw StateError('Bu defterin hesabıyla giriş yapın.');
-    }
+    await _verifyOwner();
     final rows = await client
         .from('ledger_history')
         .select('id,remote_id,kind,payload,deleted,revision,changed_at')
         .order('id', ascending: false)
         .limit(100);
+    _checkSession();
     return rows.map((r) => Map<String, dynamic>.from(r)).toList();
   }
 
   /// Recovers records whose latest cloud event is a deletion. This is only
   /// invoked by an explicit user action, since some deletions are intentional.
   Future<int> recoverDeletedFromHistory() async {
-    if (client.auth.currentUser?.id != await SyncJournal.owner(store.db)) {
-      throw StateError('Bu defterin hesabıyla giriş yapın.');
+    await _verifyOwner();
+    if (await pendingCount() != 0) {
+      throw StateError('Kurtarma öncesinde bekleyen değişiklikleri eşitleyin.');
     }
     final rows = await client
         .from('ledger_history')
         .select('id,remote_id,kind,payload,deleted,revision')
         .order('id', ascending: false)
         .limit(1000);
+    _checkSession();
     final latest = <String, Map<String, dynamic>>{};
     final previousPayload = <String, Map<String, dynamic>>{};
     for (final raw in rows) {
@@ -56,8 +132,9 @@ class CloudSync {
     var recovered = 0;
     for (final entry in latest.entries) {
       final row = entry.value;
-      final payload = previousPayload[entry.key];
+      final payload = previousPayload[entry.key] ?? row['payload'];
       if (row['deleted'] != true || payload == null) continue;
+      _checkSession();
       await client.rpc(
         'apply_ledger_change',
         params: {
@@ -80,9 +157,7 @@ class CloudSync {
   }
 
   Future<void> restore(Map<String, dynamic> historyRow) async {
-    if (client.auth.currentUser?.id != await SyncJournal.owner(store.db)) {
-      throw StateError('Bu defterin hesabıyla giriş yapın.');
-    }
+    await _verifyOwner();
     final remoteId = historyRow['remote_id'] as String;
     final kind = historyRow['kind'] as String;
     final pending = await store.db.query(
@@ -113,6 +188,7 @@ class CloudSync {
     if (payload is! Map) {
       throw const FormatException('Geçmiş kaydı eksik.');
     }
+    _checkSession();
     await client.rpc(
       'apply_ledger_change',
       params: {
@@ -132,7 +208,10 @@ class CloudSync {
     if (active != null) return active;
     final running = _run(onProgress: onProgress);
     _activeRuns[store.db] = running;
-    return running.whenComplete(() => _activeRuns.remove(store.db));
+    return running.whenComplete(() {
+      _activeRuns.remove(store.db);
+      store.syncStatus.value++;
+    });
   }
 
   Future<void> _run({void Function(double)? onProgress}) async {
@@ -146,7 +225,11 @@ class CloudSync {
     onProgress?.call(0.08);
     var downloaded = await pull();
     onProgress?.call(0.48);
-    final rows = await store.db.query('sync_outbox', orderBy: 'kind, local_id');
+    final rows = await store.db.rawQuery("""
+      SELECT * FROM sync_outbox o WHERE NOT EXISTS (
+        SELECT 1 FROM sync_state WHERE id = 'conflict:' || o.kind || ':' || o.local_id
+      ) ORDER BY kind, local_id
+    """);
     var sent = 0;
     for (final row in rows) {
       if (client.auth.currentUser?.id != user.id) {
@@ -160,6 +243,7 @@ class CloudSync {
         whereArgs: [kind, localId],
       )).single;
       final revision = metadata['server_revision'] as int;
+      _checkSession();
       final result = await client.rpc(
         'apply_ledger_change',
         params: {
@@ -197,6 +281,14 @@ class CloudSync {
     }
     downloaded += await pull();
     onProgress?.call(0.96);
+    if (sent > 0) await store.logActivity('uploaded', sent);
+    if (downloaded > 0) await store.logActivity('downloaded', downloaded);
+    if ((await conflicts()).isNotEmpty) {
+      throw StateError(
+        'Çakışan kayıtları Hesap ve yedekleme ekranından inceleyin.',
+      );
+    }
+    _checkSession();
     await store.db.insert('sync_state', {
       'id': 'last_sync',
       'value': DateTime.now().toUtc().toIso8601String(),
@@ -206,12 +298,11 @@ class CloudSync {
       where: 'id = ?',
       whereArgs: ['last_error'],
     );
-    if (sent > 0) await store.logActivity('uploaded', sent);
-    if (downloaded > 0) await store.logActivity('downloaded', downloaded);
     onProgress?.call(1);
   }
 
   Future<int> pull() async {
+    await _verifyOwner();
     final cursorRows = await store.db.query(
       'sync_state',
       where: 'id = ?',
@@ -220,6 +311,7 @@ class CloudSync {
     var cursor = cursorRows.isEmpty
         ? 0
         : int.parse(cursorRows.single['value'] as String);
+    _checkSession();
     final snapshot = Map<String, dynamic>.from(
       await client.rpc('get_ledger_snapshot') as Map,
     );
@@ -227,6 +319,7 @@ class CloudSync {
     var changed = false;
     var downloaded = 0;
     await store.db.transaction((tx) async {
+      _checkSession();
       for (final raw in snapshot['items'] as List) {
         final applied = await _applyRemote(
           tx,
@@ -240,9 +333,11 @@ class CloudSync {
         'id': 'cursor',
         'value': '$cursor',
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      _checkSession();
     });
     if (changed) await store.reload();
     while (true) {
+      _checkSession();
       final events = await client
           .from('ledger_history')
           .select('id,remote_id,kind,payload,deleted,revision')
@@ -252,6 +347,7 @@ class CloudSync {
       if (events.isEmpty) break;
       changed = false;
       await store.db.transaction((tx) async {
+        _checkSession();
         for (final event in events) {
           final applied = await _applyRemote(
             tx,
@@ -265,6 +361,7 @@ class CloudSync {
           'id': 'cursor',
           'value': '$cursor',
         }, conflictAlgorithm: ConflictAlgorithm.replace);
+        _checkSession();
       });
       if (changed) await store.reload();
       if (events.length < 100) break;
@@ -274,6 +371,9 @@ class CloudSync {
 
   Future<bool> _applyRemote(Transaction tx, Map<String, dynamic> event) async {
     final kind = event['kind'] as String;
+    if (kind != 'people' && kind != 'debts') {
+      throw const FormatException('Geçersiz kayıt türü.');
+    }
     final remoteId = event['remote_id'] as String;
     final revision = (event['revision'] as num).toInt();
     final matches = await tx.query(
@@ -306,118 +406,74 @@ class CloudSync {
       where: 'kind = ? AND local_id = ?',
       whereArgs: [kind, localId],
     );
-    if (unsent.isNotEmpty &&
-        unsent.single['deleted'] == 1 &&
-        (collision.isEmpty ||
-            (collision.single['server_revision'] as int) == 0)) {
+    final conflictId = 'conflict:$kind:$localId';
+    if (unsent.isNotEmpty) {
+      final pending = unsent.single;
+      final deleted = pending['deleted'] == 1;
+      final local =
+          jsonDecode(pending['payload'] as String) as Map<String, dynamic>;
+      String canonical(Map<String, dynamic> value) => jsonEncode(
+        kind == 'people'
+            ? Person.fromJson(value).toJson()
+            : Debt.fromJson(value).toJson(),
+      );
+      final identical =
+          deleted == event['deleted'] &&
+          (deleted ||
+              payload != null && canonical(local) == canonical(payload));
+      // A newly imported person can safely acquire the cloud ID when the
+      // remote entry is only an empty placeholder made by saveDebt.
+      final attach =
+          !deleted &&
+          kind == 'people' &&
+          event['deleted'] == false &&
+          collision.isNotEmpty &&
+          collision.single['server_revision'] == 0 &&
+          payload != null &&
+          canonical(payload) ==
+              canonical(Person(local['name'], const []).toJson());
+      if (!identical && !attach) {
+        if (collision.isNotEmpty && collision.single['server_revision'] == 0) {
+          // Bind a first-import collision so later tombstones still reach it.
+          for (final table in ['sync_records', 'sync_outbox']) {
+            await tx.update(
+              table,
+              {'remote_id': remoteId},
+              where: 'kind = ? AND local_id = ?',
+              whereArgs: [kind, localId],
+            );
+          }
+        }
+        await tx.insert('sync_state', {
+          'id': conflictId,
+          'value': jsonEncode(event),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        return false;
+      }
+      await tx.delete('sync_state', where: 'id = ?', whereArgs: [conflictId]);
       await tx.update(
         'sync_records',
-        {'remote_id': remoteId, 'server_revision': revision, 'deleted': 1},
+        {'remote_id': remoteId, 'server_revision': revision},
         where: 'kind = ? AND local_id = ?',
         whereArgs: [kind, localId],
       );
-      if (event['deleted'] == true) {
+      if (identical) {
         await tx.delete(
           'sync_outbox',
-          where: 'kind = ? AND local_id = ?',
-          whereArgs: [kind, localId],
+          where: 'operation_id = ?',
+          whereArgs: [pending['operation_id']],
         );
       } else {
         await tx.update(
           'sync_outbox',
           {'remote_id': remoteId},
-          where: 'kind = ? AND local_id = ?',
-          whereArgs: [kind, localId],
+          where: 'operation_id = ?',
+          whereArgs: [pending['operation_id']],
         );
       }
       return false;
     }
-    if (collision.isNotEmpty || unsent.isNotEmpty) {
-      if (event['deleted'] == true ||
-          payload == null ||
-          (collision.isNotEmpty &&
-              (collision.single['server_revision'] as int) != 0)) {
-        throw StateError('Çakışan değişiklik var: $kind/$localId');
-      }
-      final localRows = await tx.query(
-        kind,
-        where: 'id = ?',
-        whereArgs: [localId],
-      );
-      if (localRows.isEmpty) {
-        throw StateError('Çakışan değişiklik var: $kind/$localId');
-      }
-      final local = Map<String, dynamic>.from(
-        jsonDecode(localRows.single['payload'] as String) as Map,
-      );
-      Map<String, dynamic> merged;
-      if (kind == 'people') {
-        final cloudPerson = Person.fromJson(payload);
-        final localPerson = Person.fromJson(local);
-        final accounts = {
-          for (final account in cloudPerson.accounts) account.iban: account,
-          for (final account in localPerson.accounts) account.iban: account,
-        };
-        merged = Person(
-          localPerson.name,
-          accounts.values.toList(),
-          avatar: localPerson.avatar.isNotEmpty
-              ? localPerson.avatar
-              : cloudPerson.avatar,
-          photo: localPerson.photo.isNotEmpty
-              ? localPerson.photo
-              : cloudPerson.photo,
-        ).toJson();
-      } else if (kind == 'debts' &&
-          jsonEncode(Debt.fromJson(local).toJson()) ==
-              jsonEncode(Debt.fromJson(payload).toJson())) {
-        merged = payload;
-      } else {
-        throw StateError('Çakışan değişiklik var: $kind/$localId');
-      }
-      await tx.update(
-        'sync_state',
-        {'value': '1'},
-        where: 'id = ?',
-        whereArgs: ['applying_remote'],
-      );
-      try {
-        await tx.update(
-          kind,
-          {'payload': jsonEncode(merged)},
-          where: 'id = ?',
-          whereArgs: [localId],
-        );
-        await tx.update(
-          'sync_records',
-          {'remote_id': remoteId, 'server_revision': revision, 'deleted': 0},
-          where: 'kind = ? AND local_id = ?',
-          whereArgs: [kind, localId],
-        );
-        if (jsonEncode(merged) == jsonEncode(payload)) {
-          await tx.delete(
-            'sync_outbox',
-            where: 'kind = ? AND local_id = ?',
-            whereArgs: [kind, localId],
-          );
-        } else {
-          await tx.rawUpdate(
-            '''UPDATE sync_outbox
-            SET remote_id = ?, payload = ?, operation_id = lower(hex(randomblob(16)))
-            WHERE kind = ? AND local_id = ?''',
-            [remoteId, jsonEncode(merged), kind, localId],
-          );
-        }
-      } finally {
-        await tx.update(
-          'sync_state',
-          {'value': '0'},
-          where: 'id = ?',
-          whereArgs: ['applying_remote'],
-        );
-      }
-      return true;
-    }
+    if (collision.isNotEmpty) throw StateError('Kayıt kimlikleri çakışıyor.');
     await tx.update(
       'sync_state',
       {'value': '1'},
@@ -457,4 +513,19 @@ class CloudSync {
     }
     return true;
   }
+}
+
+class LedgerConflict {
+  final String raw, operation, kind, localId;
+  final Map<String, dynamic> remote, local;
+  final bool deleted;
+  LedgerConflict(Map<String, Object?> row)
+    : raw = row['value'] as String,
+      remote = jsonDecode(row['value'] as String),
+      local = jsonDecode(row['payload'] as String),
+      deleted = row['deleted'] == 1,
+      operation = row['operation_id'] as String,
+      kind = row['kind'] as String,
+      localId = row['local_id'] as String;
+  String get id => 'conflict:$kind:$localId';
 }

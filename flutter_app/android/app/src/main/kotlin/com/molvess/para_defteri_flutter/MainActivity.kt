@@ -20,6 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    private var cloudChannel: MethodChannel? = null
     private var pending: MethodChannel.Result? = null
     private var exportText: String? = null
     private var permissionAction: (() -> Unit)? = null
@@ -44,6 +45,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        cloudChannel = CloudJob.attach(applicationContext, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.molvess.ledger/files")
             .setMethodCallHandler { call, result ->
                 // Alarm sync is independent of a picker/permission result. Resume
@@ -60,6 +62,11 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     } catch (_: Exception) { result.error("REMINDER", "Hatırlatıcı verisi okunamadı.", null) }
+                    return@setMethodCallHandler
+                }
+                if (call.method == "appVersion") {
+                    @Suppress("DEPRECATION")
+                    result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                     return@setMethodCallHandler
                 }
                 if (pending != null) {
@@ -292,6 +299,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        cloudChannel?.let { CloudJob.detach(it) }
         io.shutdown()
         super.onDestroy()
     }

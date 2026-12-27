@@ -125,7 +125,46 @@ void main() {
       final payment = tester.widget<OutlinedButton>(
         find.widgetWithText(OutlinedButton, 'Ödendi yap'),
       );
-      expect(payment.style?.foregroundColor?.resolve({}), green);
+      expect(
+        payment.style?.foregroundColor?.resolve({}),
+        const Color(0xff166534),
+      );
+      var current = d;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: darkTheme(),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, update) => DebtCard(
+                debt: current,
+                person: null,
+                busy: false,
+                edit: () {},
+                remove: () {},
+                manage: () {},
+                copy: () {},
+                toggle: () => update(() => current = current.toggle()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['Ödendi yap', 'Ödenecek yap']) {
+        final button = find.widgetWithText(OutlinedButton, label);
+        expect(tester.widget<OutlinedButton>(button).style, isNull);
+        final material = find.descendant(
+          of: button,
+          matching: find.byType(Material),
+        );
+        expect(
+          tester.widget<Material>(material).color,
+          const Color(0xff202c38),
+        );
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+      expect(current.paid, isFalse);
       expect(tester.takeException(), isNull);
     },
   );

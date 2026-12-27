@@ -3,6 +3,12 @@ import 'package:para_defteri_flutter/auth_feedback.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('expired refresh token is actionable without raw server details', () {
+    expect(
+      friendlyAuthError(const AuthException('Refresh token not found')),
+      contains('Tekrar giriş'),
+    );
+  });
   test('empty login and registration are validated before network request', () {
     expect(
       validateCredentials('', '', registering: false),

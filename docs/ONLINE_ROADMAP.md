@@ -1,6 +1,6 @@
 # Para Defteri: local-first cloud roadmap
 
-Status (2026-12-04): phases 0-2 implemented, with the existing-install
+Status (2026-12-27): phases 0-2 implemented, with the existing-install
 signing gate still open; phases 3-4 partly implemented and live-tested.
 Baseline: e635b80ce4bb32bb688cd5c8ae79023e980dc8d0.
 Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
@@ -10,10 +10,32 @@ Scope: phases 0-4 only. Groups and shared approvals remain out of scope.
 | Phase | Status | Remaining gate |
 | --- | --- | --- |
 | 0 | Flutter, Dart, JDK and Android SDK installed; baseline tests passed; isolated test APK installed on a real device | Locate the existing install's signing key before an in-place production update |
-| 1 | SQLite v3 migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
+| 1 | SQLite v3 journal and v4 activity log migration, stable IDs, atomic outbox and preservation tests committed | None for local schema |
 | 2 | Email sign-in, confirmation callback, account binding, RLS and Brevo custom SMTP configured; live signup and Android callback passed | Live password-reset test |
-| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; two independent installations exchanged changes and an offline write drained after reconnection | In-flight interruption test; closed-app background scheduling |
-| 4 | Revision restore and deletion recovery implemented; fresh-install person restore and cross-install revision restore passed | Production retention policy approval; fresh-device photo/IBAN/reminder restore test |
+| 3 | Retry on foreground/resume, guarded writes, full snapshot recovery and sync status implemented; two independent installations exchanged changes and an offline write drained after reconnection | Lost acknowledgement, in-flight edits and account switches covered by mock tests. Verify Android JobScheduler and real two-device conflicts on a test account |
+| 4 | Revision restore and deletion recovery implemented; fresh-install person restore and cross-install revision restore passed | Production retention policy approval and live restore on a fresh device. Synthetic restore covers photo, bank account and reminder scheduling input |
+
+### Cloud test build 1.1.9+11
+
+The package remains `com.molvess.para_defteri_flutter.cloudrestore`. Android
+backup and device transfer are excluded. Sign-out keeps local records. Login
+does not clear pending deletions. Use an in-app export before uninstalling.
+
+A conflicting snapshot is stored locally with its pending operation. The user
+chooses a version in the account screen. Other pending records keep syncing.
+Android requests a network-constrained periodic job every 30 minutes for a
+signed-in owner. Timing depends on Android. Force-stop can suspend jobs until
+the next launch. The job rechecks account ownership and uses the same journal.
+
+Before rollout use a disposable test account and synthetic data only.
+1. Verify password reset both from a cold start and with the account page open.
+2. Change one record on two offline installations, reconnect, compare versions,
+   choose a version and confirm both installations converge.
+3. Close the test app with an offline edit, reconnect and verify the job sends
+   it. Confirm that signing out stops uploads.
+4. Restore to a blank installation after sign-in. Check photo, bank account and
+   reminder delivery with Android notification and alarm permissions granted.
+5. Confirm the retention and quota policy before enabling any pruning.
 
 The Supabase project contains `ledger_items`, `ledger_operations`,
 `ledger_history`, `apply_ledger_change`, and `get_ledger_snapshot`.

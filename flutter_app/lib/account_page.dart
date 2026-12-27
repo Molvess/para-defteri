@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'cloud_sync.dart';
+import 'ledger.dart';
+import 'person_avatar.dart';
 import 'store.dart';
 import 'sync_journal.dart';
 import 'recovery_page.dart';
@@ -41,12 +43,15 @@ class _AccountPageState extends State<AccountPage> {
   int pending = 0;
   String? lastSync;
   String? lastError;
+  List<LedgerConflict> conflicts = [];
+  int refreshId = 0;
 
   SupabaseClient get client => Supabase.instance.client;
 
   @override
   void initState() {
     super.initState();
+    widget.store.syncStatus.addListener(refresh);
     recoveringPassword = widget.initialPasswordRecovery;
     authSubscription = client.auth.onAuthStateChange.listen(
       (state) {
@@ -62,7 +67,7 @@ class _AccountPageState extends State<AccountPage> {
       onError: (Object error, StackTrace stackTrace) {
         if (mounted) {
           setState(() {
-            message = 'Oturum bağlantısı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.';
+            message = error is AuthException ? friendlyAuthError(error) : 'Oturum bağlantısı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.';
             messageIsError = true;
           });
         }
@@ -73,6 +78,7 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   void dispose() {
+    widget.store.syncStatus.removeListener(refresh);
     authSubscription?.cancel();
     email.dispose();
     password.dispose();
@@ -81,6 +87,7 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Future<void> refresh() async {
+    final id = ++refreshId;
     final storedOwner = await SyncJournal.owner(widget.store.db);
     final count = await CloudSync(widget.store, client).pendingCount();
     final state = await widget.store.db.query(
@@ -91,8 +98,17 @@ class _AccountPageState extends State<AccountPage> {
     final values = {
       for (final row in state) row['id'] as String: row['value'] as String,
     };
-    if (mounted) {
+    var clashes = <LedgerConflict>[];
+    if (storedOwner != null && storedOwner == client.auth.currentUser?.id) {
+      try {
+        clashes = await CloudSync(widget.store, client).conflicts();
+      } on StateError {
+        return;
+      }
+    }
+    if (mounted && refreshId == id) {
       setState(() {
+        conflicts = clashes;
         owner = storedOwner;
         pending = count;
         lastSync = values['last_sync'];
@@ -139,6 +155,82 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  Widget version(LedgerConflict clash, bool local) {
+    if (local ? clash.deleted : clash.remote['deleted'] == true) {
+      return const Text('Silindi');
+    }
+    final value = local
+        ? clash.local
+        : clash.remote['payload'] as Map<String, dynamic>;
+    if (clash.kind == 'debts') {
+      final d = Debt.fromJson(value);
+      return Text(
+        '${d.name} · ${money(d.cents)} · ${d.income ? "Alacak" : "Borç"}\n'
+        '${d.date} · ${d.paid ? "Ödendi" : "Ödenmedi"}\n${d.description}\n'
+        '${d.reminder?.summary ?? "Hatırlatıcı yok"}',
+      );
+    }
+    final p = Person.fromJson(value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PersonAvatar(person: p, name: p.name),
+        Text(p.name),
+        for (final a in p.accounts) Text('${a.label} · ${maskedIban(a.iban)}'),
+      ],
+    );
+  }
+
+  Future<void> compare(LedgerConflict clash) async {
+    final sync = CloudSync(widget.store, client);
+    final local = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hangi sürüm korunsun?'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Bu cihaz',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              version(clash, true),
+              const Divider(),
+              const Text(
+                'Bulut',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              version(clash, false),
+              const SizedBox(height: 16),
+              const Text(
+                'Seçtiğiniz sürüm diğerinin yerini alır ve tüm cihazlara eşitlenir.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Vazgeç'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Bulutu kullan'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cihazı kullan'),
+          ),
+        ],
+      ),
+    );
+    if (local == null) return;
+    await sync.resolve(clash, keepLocal: local);
+    await refresh();
+    await sync.run();
+  }
+
   Future<void> connectLedger() async {
     final user = client.auth.currentUser;
     if (user == null) throw StateError('Önce giriş yapın.');
@@ -161,7 +253,7 @@ class _AccountPageState extends State<AccountPage> {
         ],
       ),
     );
-    if (confirmation != true) return;
+    if (confirmation != true || client.auth.currentUser?.id != user.id) return;
     await SyncJournal.bindOwner(widget.store.db, user.id);
     await widget.store.reload();
     await CloudSync(widget.store, client).run();
@@ -217,7 +309,9 @@ class _AccountPageState extends State<AccountPage> {
           Text(
             owner == null
                 ? 'Bu defter henüz bir hesaba bağlı değil.'
-                : owner == user?.id
+                : user == null
+                ? 'Yerel kayıtlar bu cihazda. Eşitlemek için bağlı hesaba giriş yapın.'
+                : owner == user.id
                 ? 'Bu defter giriş yaptığınız hesaba bağlı.'
                 : 'Bu defter farklı bir hesaba bağlı. Eşitleme kapalı.',
           ),
@@ -227,7 +321,19 @@ class _AccountPageState extends State<AccountPage> {
                 ? 'Henüz başarılı eşitleme yok.'
                 : 'Son başarılı eşitleme: ${displayDate(lastSync)}',
           ),
-          if (user != null && lastError != null)
+          if (user != null && user.id == owner)
+            for (final clash in conflicts)
+              Card(
+                child: ListTile(
+                  title: Text('Çakışma · ${clash.local['name']}'),
+                  subtitle: Text(
+                    clash.kind == 'debts' ? 'Borç veya alacak' : 'Kişi',
+                  ),
+                  trailing: const Icon(Icons.compare_arrows),
+                  onTap: busy ? null : () => action(() => compare(clash)),
+                ),
+              ),
+          if (user != null && lastError != null && conflicts.isEmpty)
             Card(
               color: Theme.of(context).colorScheme.errorContainer,
               child: const Padding(
@@ -331,7 +437,7 @@ class _AccountPageState extends State<AccountPage> {
                         registering: false,
                       );
                       if (validation != null) throw FormatException(validation);
-                      await widget.store.prepareEmptyCloudRestore();
+
                       await client.auth.signInWithPassword(
                         email: email.text.trim(),
                         password: password.text,
@@ -426,9 +532,7 @@ class _AccountPageState extends State<AccountPage> {
                       ),
                 child: const Text('Aktarım geçmişi'),
               ),
-            if (owner == user.id &&
-                widget.store.debts.isEmpty &&
-                widget.store.people.isEmpty)
+            if (owner == user.id && pending == 0)
               TextButton(
                 onPressed: busy ? null : () => action(recoverCloudHistory),
                 child: const Text('Silinen bulut kayıtlarını kurtar'),
@@ -437,11 +541,7 @@ class _AccountPageState extends State<AccountPage> {
               onPressed: busy
                   ? null
                   : () => action(() async {
-                      try {
-                        await client.auth.signOut();
-                      } on AuthException {
-                        if (client.auth.currentUser != null) rethrow;
-                      }
+                      await signOutOfLedger(client);
                       await widget.store.db.delete(
                         'sync_state',
                         where: 'id = ?',

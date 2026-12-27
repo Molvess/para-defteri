@@ -184,12 +184,18 @@ void main() {
   testWidgets('Theme toggles and header has no Flutter subtitle', (
     tester,
   ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(platform, (call) async {
+      expect(call.method, 'appVersion');
+      return '9.7.5';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(platform, null));
     final store = (await tester.runAsync(open))!;
     addTearDown(store.db.close);
     await tester.pumpWidget(LedgerApp(store: store));
     await tester.pumpAndSettle();
     expect(find.text('Flutter · Yerel kayıt'), findsNothing);
-    expect(find.text('v1.1.8'), findsOneWidget);
+    expect(find.text('v9.7.5'), findsOneWidget);
     await tester.runAsync(() => store.toggleTheme());
     await tester.pumpAndSettle();
     expect(
